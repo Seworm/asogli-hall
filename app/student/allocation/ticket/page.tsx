@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   BedDouble,
   Building2,
+  CalendarDays,
   CheckCircle2,
   FileText,
   MapPin,
@@ -14,30 +15,22 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import PrintTicketButton from "./PrintTicketButton";
 
-type Student = {
-  id: string;
-  student_id: string;
-  student_name: string;
-  level: number;
-  programme: string;
-  gender: "male" | "female" | null;
-  eligible: boolean;
-  is_active: boolean;
-};
-
 type Allocation = {
-  allocation_id?: string | null;
-  id?: string | null;
-  room_code?: string | null;
-  room_number?: string | null;
-  block_code?: string | null;
-  block_name?: string | null;
-  bed_number?: number | null;
-  allocated_at?: string | null;
-  status?: string | null;
+  allocation_id?: string;
+  allocated_at?: string;
+  status?: string;
+  bed_id?: string;
+  bed_number?: number;
+  bed_code?: string;
+  room_id?: string;
+  room_number?: string;
+  room_code?: string;
+  block_code?: string;
+  block_name?: string;
+  floor?: string;
 };
 
-function formatDate(value: string | null | undefined) {
+function formatDate(value?: string | null) {
   if (!value) return "Not available";
 
   const date = new Date(value);
@@ -46,56 +39,69 @@ function formatDate(value: string | null | undefined) {
     return "Not available";
   }
 
-  return new Intl.DateTimeFormat("en-GH", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Africa/Accra",
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
   }).format(date);
 }
 
-function getBlockName(allocation: Allocation) {
-  if (allocation.block_name) return allocation.block_name;
+function formatDateTime(value?: string | null) {
+  if (!value) return "Not available";
 
-  if (allocation.block_code) {
-    return allocation.block_code;
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Not available";
   }
 
-  if (allocation.room_code) {
-    return allocation.room_code.split("-")[0] || "Unknown";
-  }
-
-  return "Unknown";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
 }
 
-function getBlockCode(allocation: Allocation) {
-  if (allocation.block_code) return allocation.block_code;
+function getFloorLabel(
+  floor?: string | null,
+  roomNumber?: string | null
+) {
+  if (floor) {
+    const normalized = floor.toLowerCase();
 
-  if (allocation.room_code) {
-    return allocation.room_code.split("-")[0] || "";
+    if (normalized.includes("ground")) return "Ground Floor";
+    if (normalized.includes("first")) return "First Floor";
+    if (normalized.includes("second")) return "Second Floor";
+    if (normalized.includes("third")) return "Third Floor";
+
+    return floor;
   }
 
-  return "";
-}
+  const room = Number(roomNumber);
 
-function getRoomNumber(allocation: Allocation) {
-  if (allocation.room_number) return allocation.room_number;
-
-  if (allocation.room_code) {
-    const parts = allocation.room_code.split("-");
-    return parts.slice(1).join("-") || allocation.room_code;
+  if (Number.isFinite(room)) {
+    if (room >= 1 && room <= 10) return "Ground Floor";
+    if (room >= 11 && room <= 20) return "First Floor";
+    if (room >= 21 && room <= 30) return "Second Floor";
+    if (room >= 31 && room <= 40) return "Third Floor";
   }
 
   return "Not available";
 }
 
-function getAllocationReference(allocation: Allocation) {
-  const allocationId = allocation.allocation_id ?? allocation.id;
+function makeReference(
+  studentId: string,
+  allocation: Allocation
+) {
+  const allocationId = allocation.allocation_id?.replace(/-/g, "");
 
   if (allocationId) {
-    return `ASOGLI-${allocationId}`;
+    return `AH-${allocationId.slice(0, 8).toUpperCase()}`;
   }
 
-  return "System-generated allocation record";
+  return `AH-${studentId.replace(/[^A-Za-z0-9]/g, "").slice(-8).toUpperCase()}`;
 }
 
 export default async function StudentAllocationTicketPage() {
@@ -109,25 +115,29 @@ export default async function StudentAllocationTicketPage() {
     redirect("/login");
   }
 
-  const { data: studentData, error: studentError } = await supabase
+  const { data: student, error: studentError } = await supabase
     .from("students")
     .select(
-      "id, student_id, student_name, level, programme, gender, eligible, is_active"
+      `
+        id,
+        student_id,
+        student_name,
+        level,
+        programme,
+        gender,
+        eligible,
+        activated_at,
+        is_active
+      `
     )
     .eq("user_id", user.id)
     .maybeSingle();
 
-  if (studentError || !studentData) {
-    redirect("/login");
+  if (studentError || !student) {
+    redirect("/student/allocation");
   }
 
-  const student = studentData as Student;
-
-  if (!student.is_active) {
-    redirect("/login");
-  }
-
-  if (!student.eligible) {
+  if (!student.is_active || !student.eligible) {
     redirect("/student/allocation");
   }
 
@@ -138,336 +148,518 @@ export default async function StudentAllocationTicketPage() {
     redirect("/student/allocation");
   }
 
-  const allocationRows = Array.isArray(allocationData)
-    ? allocationData
-    : allocationData
-      ? [allocationData]
-      : [];
-
-  const allocation = allocationRows[0] as Allocation | undefined;
+  const allocation = Array.isArray(allocationData)
+    ? (allocationData[0] as Allocation | undefined)
+    : (allocationData as Allocation | null);
 
   if (!allocation) {
     redirect("/student/allocation");
   }
 
-  const blockName = getBlockName(allocation);
-  const blockCode = getBlockCode(allocation);
-  const roomNumber = getRoomNumber(allocation);
-  const bedNumber = allocation.bed_number ?? null;
+  const blockName =
+    allocation.block_name ||
+    allocation.block_code ||
+    "Asogli Hall";
+
+  const blockCode =
+    allocation.block_code ||
+    blockName;
+
+  const roomNumber =
+    allocation.room_number ||
+    "Not available";
 
   const roomCode =
-    allocation.room_code ??
-    (blockCode && roomNumber ? `${blockCode}-${roomNumber}` : "Not available");
+    allocation.room_code ||
+    `${blockCode}-${roomNumber}`;
 
-  const accommodationCode =
-    bedNumber !== null && roomCode !== "Not available"
-      ? `${roomCode}-${bedNumber}`
-      : roomCode;
+  const bedNumber =
+    allocation.bed_number !== undefined &&
+    allocation.bed_number !== null
+      ? String(allocation.bed_number)
+      : "Not available";
 
-  const allocationReference = getAllocationReference(allocation);
+  const bedCode =
+    allocation.bed_code ||
+    `${roomCode}-${bedNumber}`;
+
+  const floor = getFloorLabel(
+    allocation.floor,
+    roomNumber
+  );
+
+  const allocationDate = formatDate(
+    allocation.allocated_at
+  );
+
+  const allocationDateTime = formatDateTime(
+    allocation.allocated_at
+  );
+
+  const reference = makeReference(
+    student.student_id,
+    allocation
+  );
+
+  const generatedDate = formatDate(new Date().toISOString());
 
   return (
     <>
       <style>{`
         @page {
-          size: A4;
-          margin: 12mm;
+          size: A4 portrait;
+          margin: 8mm;
+        }
+
+        * {
+          box-sizing: border-box;
+        }
+
+        html,
+        body {
+          margin: 0;
+          padding: 0;
+          background: #f3f4f1;
+        }
+
+        body {
+          font-family:
+            Arial,
+            Helvetica,
+            sans-serif;
+          color: #17221e;
+        }
+
+        .ticket-page {
+          width: 194mm;
+          min-height: 281mm;
+          margin: 12px auto;
+          background: #ffffff;
+          box-shadow:
+            0 12px 40px rgba(0, 0, 0, 0.08);
+        }
+
+        .ticket-inner {
+          padding: 10mm;
+        }
+
+        .ticket-section {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+
+        .print-hidden {
+          display: block;
         }
 
         @media print {
           html,
           body {
-            background: white !important;
-          }
-
-          body {
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
+            width: 210mm;
+            min-height: 297mm;
+            background: #ffffff !important;
           }
 
           .ticket-page {
-            min-height: auto !important;
-            padding: 0 !important;
-            background: white !important;
-          }
-
-          .ticket-card {
-            max-width: none !important;
-            margin: 0 !important;
-            border: 0 !important;
+            width: 194mm;
+            min-height: 281mm;
+            margin: 0 auto;
             box-shadow: none !important;
           }
 
-          .print-hide {
+          .ticket-inner {
+            padding: 0;
+          }
+
+          .print-hidden {
             display: none !important;
           }
 
-          .avoid-break {
+          .ticket-section {
             break-inside: avoid;
             page-break-inside: avoid;
           }
         }
       `}</style>
 
-      <main className="ticket-page min-h-screen bg-[#f4f6f3] px-4 py-8 sm:px-6">
-        <div className="mx-auto max-w-3xl">
-          {/* Screen-only controls */}
-          <div className="print-hide mb-5 flex items-center justify-between gap-3">
-            <Link
-              href="/student/allocation"
-              className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition hover:border-gray-300 hover:bg-gray-50"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to allocation
-            </Link>
+      <main className="min-h-screen bg-[#f3f4f1] py-6 print:bg-white print:py-0">
+        {/* Screen-only controls */}
+        <div className="print-hidden mx-auto mb-4 flex w-[194mm] items-center justify-between gap-3">
+          <Link
+            href="/student/allocation"
+            className="inline-flex items-center gap-2 rounded-xl border border-black/10 bg-white px-4 py-2.5 text-sm font-semibold text-[#173f35] shadow-sm transition hover:bg-[#f8f8f5]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to allocation
+          </Link>
 
-            <PrintTicketButton />
-          </div>
+          <PrintTicketButton />
+        </div>
 
-          {/* Ticket */}
-          <section className="ticket-card overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-xl">
-            {/* Header */}
-            <header className="bg-[#173f35] px-6 py-7 text-white sm:px-10">
+        <section className="ticket-page">
+          <div className="ticket-inner">
+            {/* HEADER */}
+            <header className="ticket-section border-b-2 border-[#173f35] pb-4">
               <div className="flex items-start justify-between gap-5">
-                <div>
-                  <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-[#e7d79b]">
-                    <Building2 className="h-3.5 w-3.5" />
-                    Asogli Hall
+                <div className="flex items-center gap-3">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#173f35] text-white">
+                    <Building2 className="h-6 w-6" />
                   </div>
 
-                  <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-                    Accommodation / Bed Allocation Ticket
-                  </h1>
+                  <div>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-[#173f35]/65">
+                      University Hall Accommodation
+                    </p>
 
-                  <p className="mt-2 text-sm text-white/70">
-                    Official student accommodation record
-                  </p>
+                    <h1 className="mt-0.5 text-[21px] font-black tracking-tight text-[#173f35]">
+                      ASOGLI HALL
+                    </h1>
+
+                    <p className="mt-0.5 text-[10px] font-medium text-slate-500">
+                      Official Student Bed Allocation Ticket
+                    </p>
+                  </div>
                 </div>
 
-                <div className="shrink-0 rounded-2xl border border-emerald-200/20 bg-white/10 px-3 py-2 text-center">
-                  <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-300" />
-                  <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
-                    Active
+                <div className="text-right">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-[#e9f2ed] px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-[#173f35]">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Active Allocation
+                  </div>
+
+                  <p className="mt-2 text-[9px] font-semibold text-slate-500">
+                    Reference
+                  </p>
+
+                  <p className="font-mono text-[11px] font-bold text-[#173f35]">
+                    {reference}
                   </p>
                 </div>
               </div>
             </header>
 
-            {/* Accommodation hero */}
-            <div className="border-b border-gray-200 bg-[#fafbf9] px-6 py-8 sm:px-10">
-              <div className="text-center">
-                <p className="text-xs font-bold uppercase tracking-[0.2em] text-gray-500">
-                  Accommodation Code
-                </p>
+            {/* STUDENT + ALLOCATION SUMMARY */}
+            <section className="ticket-section mt-4">
+              <div className="grid grid-cols-[1.15fr_0.85fr] gap-3">
+                {/* Student */}
+                <div className="rounded-xl border border-black/10 bg-[#fafbf9] p-3.5">
+                  <div className="mb-2.5 flex items-center gap-2">
+                    <UserRound className="h-4 w-4 text-[#173f35]" />
 
-                <div className="mt-3 text-4xl font-black tracking-tight text-[#173f35] sm:text-5xl">
-                  {accommodationCode}
+                    <h2 className="text-[10px] font-black uppercase tracking-[0.16em] text-[#173f35]">
+                      Student Details
+                    </h2>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                    <div className="col-span-2">
+                      <p className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
+                        Full Name
+                      </p>
+
+                      <p className="mt-0.5 text-[13px] font-black text-slate-900">
+                        {student.student_name}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
+                        Student ID
+                      </p>
+
+                      <p className="mt-0.5 font-mono text-[10px] font-bold text-slate-800">
+                        {student.student_id}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
+                        Level
+                      </p>
+
+                      <p className="mt-0.5 text-[10px] font-bold text-slate-800">
+                        Level {student.level}
+                      </p>
+                    </div>
+
+                    <div className="col-span-2">
+                      <p className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
+                        Programme
+                      </p>
+
+                      <p className="mt-0.5 text-[10px] font-semibold text-slate-800">
+                        {student.programme}
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
-                <p className="mt-3 text-sm text-gray-500">
-                  {blockName} Block · Room {roomNumber} · Bed{" "}
-                  {bedNumber ?? "N/A"}
-                </p>
-              </div>
-            </div>
+                {/* Accommodation */}
+                <div className="rounded-xl border-2 border-[#173f35]/15 bg-[#edf5f0] p-3.5">
+                  <div className="mb-2.5 flex items-center gap-2">
+                    <BedDouble className="h-4 w-4 text-[#173f35]" />
 
-            <div className="px-6 py-8 sm:px-10">
-              {/* Student details */}
-              <div className="avoid-break">
-                <div className="mb-4 flex items-center gap-2">
-                  <UserRound className="h-5 w-5 text-[#173f35]" />
-                  <h2 className="text-base font-bold text-gray-900">
-                    Student Details
-                  </h2>
-                </div>
+                    <h2 className="text-[10px] font-black uppercase tracking-[0.16em] text-[#173f35]">
+                      Your Bed
+                    </h2>
+                  </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <DetailCard
-                    label="Full Name"
-                    value={student.student_name}
-                  />
+                  <p className="text-[25px] font-black tracking-tight text-[#173f35]">
+                    {bedCode}
+                  </p>
 
-                  <DetailCard
-                    label="Student ID"
-                    value={student.student_id}
-                  />
+                  <p className="mt-1 text-[9px] font-semibold text-slate-500">
+                    Assigned accommodation
+                  </p>
 
-                  <DetailCard
-                    label="Programme"
-                    value={student.programme}
-                  />
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div className="rounded-lg bg-white/80 px-2.5 py-2">
+                      <p className="text-[7px] font-bold uppercase tracking-wider text-slate-400">
+                        Block
+                      </p>
+                      <p className="mt-0.5 text-[10px] font-black text-slate-800">
+                        {blockName}
+                      </p>
+                    </div>
 
-                  <DetailCard
-                    label="Level"
-                    value={`Level ${student.level}`}
-                  />
-
-                  <DetailCard
-                    label="Gender"
-                    value={
-                      student.gender
-                        ? student.gender.charAt(0).toUpperCase() +
-                          student.gender.slice(1)
-                        : "Not specified"
-                    }
-                  />
-
-                  <DetailCard
-                    label="Allocation Status"
-                    value="ACTIVE"
-                    valueClassName="font-bold text-emerald-700"
-                  />
-                </div>
-              </div>
-
-              {/* Accommodation details */}
-              <div className="avoid-break mt-8">
-                <div className="mb-4 flex items-center gap-2">
-                  <BedDouble className="h-5 w-5 text-[#173f35]" />
-                  <h2 className="text-base font-bold text-gray-900">
-                    Accommodation Details
-                  </h2>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <DetailCard label="Block" value={blockName} />
-
-                  <DetailCard
-                    label="Room"
-                    value={`Room ${roomNumber}`}
-                  />
-
-                  <DetailCard
-                    label="Bed"
-                    value={
-                      bedNumber !== null
-                        ? `Bed ${bedNumber}`
-                        : "Not available"
-                    }
-                  />
-
-                  <DetailCard
-                    label="Room Code"
-                    value={roomCode}
-                  />
-
-                  <DetailCard
-                    label="Allocation Date"
-                    value={formatDate(allocation.allocated_at)}
-                  />
-
-                  <DetailCard
-                    label="Reference"
-                    value={allocationReference}
-                    small
-                  />
+                    <div className="rounded-lg bg-white/80 px-2.5 py-2">
+                      <p className="text-[7px] font-bold uppercase tracking-wider text-slate-400">
+                        Room
+                      </p>
+                      <p className="mt-0.5 text-[10px] font-black text-slate-800">
+                        {roomNumber}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               </div>
+            </section>
 
-              {/* Official notice */}
-              <div className="avoid-break mt-8 rounded-2xl border border-amber-200 bg-amber-50 p-5">
-                <div className="flex gap-3">
-                  <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+            {/* ACCOMMODATION DETAILS */}
+            <section className="ticket-section mt-3">
+              <div className="rounded-xl border border-black/10 overflow-hidden">
+                <div className="flex items-center justify-between border-b border-black/10 bg-[#173f35] px-3.5 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="h-4 w-4 text-white" />
+
+                    <h2 className="text-[10px] font-black uppercase tracking-[0.16em] text-white">
+                      Accommodation Details
+                    </h2>
+                  </div>
+
+                  <span className="text-[9px] font-bold text-white/70">
+                    {roomCode}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4">
+                  <div className="border-r border-black/10 px-3 py-3">
+                    <p className="text-[7px] font-bold uppercase tracking-wider text-slate-400">
+                      Hall
+                    </p>
+
+                    <p className="mt-1 text-[11px] font-black text-slate-800">
+                      Asogli Hall
+                    </p>
+                  </div>
+
+                  <div className="border-r border-black/10 px-3 py-3">
+                    <p className="text-[7px] font-bold uppercase tracking-wider text-slate-400">
+                      Block
+                    </p>
+
+                    <p className="mt-1 text-[11px] font-black text-slate-800">
+                      {blockName}
+                    </p>
+                  </div>
+
+                  <div className="border-r border-black/10 px-3 py-3">
+                    <p className="text-[7px] font-bold uppercase tracking-wider text-slate-400">
+                      Floor
+                    </p>
+
+                    <p className="mt-1 text-[11px] font-black text-slate-800">
+                      {floor}
+                    </p>
+                  </div>
+
+                  <div className="px-3 py-3">
+                    <p className="text-[7px] font-bold uppercase tracking-wider text-slate-400">
+                      Bed
+                    </p>
+
+                    <p className="mt-1 text-[11px] font-black text-[#173f35]">
+                      Bed {bedNumber}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* DATES */}
+            <section className="ticket-section mt-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="flex items-center gap-2.5 rounded-xl border border-black/10 bg-white px-3 py-2.5">
+                  <CalendarDays className="h-4 w-4 shrink-0 text-[#173f35]" />
 
                   <div>
-                    <h3 className="font-bold text-amber-900">
-                      Important Notice
-                    </h3>
+                    <p className="text-[7px] font-bold uppercase tracking-wider text-slate-400">
+                      Allocation Date
+                    </p>
 
-                    <p className="mt-1.5 text-sm leading-6 text-amber-800">
-                      This ticket confirms the accommodation currently
-                      recorded for the student in the Asogli Hall
-                      Accommodation System. Students should retain this ticket
-                      for accommodation verification and hall administration
-                      purposes.
+                    <p className="mt-0.5 text-[10px] font-bold text-slate-800">
+                      {allocationDate}
                     </p>
                   </div>
                 </div>
-              </div>
 
-              {/* Verification */}
-              <div className="avoid-break mt-8 rounded-2xl border border-gray-200 bg-gray-50 p-5">
-                <div className="flex items-start gap-3">
-                  <FileText className="mt-0.5 h-5 w-5 shrink-0 text-[#173f35]" />
+                <div className="flex items-center gap-2.5 rounded-xl border border-black/10 bg-white px-3 py-2.5">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#173f35]" />
 
                   <div>
-                    <h3 className="font-bold text-gray-900">
-                      Digital Record
-                    </h3>
+                    <p className="text-[7px] font-bold uppercase tracking-wider text-slate-400">
+                      Status
+                    </p>
 
-                    <p className="mt-1 text-sm leading-6 text-gray-600">
-                      This ticket is digitally generated from the student&apos;s
-                      current allocation record. The accommodation code and
-                      allocation reference should correspond with the record
-                      maintained by the Asogli Hall Accommodation System.
+                    <p className="mt-0.5 text-[10px] font-bold text-[#173f35]">
+                      Active
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 rounded-xl border border-black/10 bg-white px-3 py-2.5">
+                  <FileText className="h-4 w-4 shrink-0 text-[#173f35]" />
+
+                  <div>
+                    <p className="text-[7px] font-bold uppercase tracking-wider text-slate-400">
+                      Record Reference
+                    </p>
+
+                    <p className="mt-0.5 font-mono text-[9px] font-bold text-slate-800">
+                      {reference}
                     </p>
                   </div>
                 </div>
               </div>
+            </section>
 
-              {/* Signature area */}
-              <div className="avoid-break mt-12 grid gap-10 sm:grid-cols-2">
-                <div>
-                  <div className="border-t border-gray-400 pt-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                      Student
-                    </p>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="border-t border-gray-400 pt-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                      Hall Administration
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Footer */}
-              <footer className="mt-10 border-t border-gray-200 pt-5 text-center">
-                <div className="flex items-center justify-center gap-2 text-xs font-semibold text-gray-500">
-                  <MapPin className="h-3.5 w-3.5" />
-                  Asogli Hall Accommodation System
-                </div>
-
-                <p className="mt-1 text-[11px] text-gray-400">
-                  This ticket is digitally generated and does not require a
-                  handwritten alteration.
+            {/* IMPORTANT NOTICE */}
+            <section className="ticket-section mt-3">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3">
+                <p className="text-[9px] font-black uppercase tracking-[0.14em] text-amber-800">
+                  Important Notice
                 </p>
-              </footer>
-            </div>
-          </section>
-        </div>
+
+                <ul className="mt-1.5 grid grid-cols-2 gap-x-5 gap-y-1 text-[8.5px] leading-[1.45] text-amber-900">
+                  <li>
+                    • This ticket confirms your current bed allocation.
+                  </li>
+
+                  <li>
+                    • Keep this ticket for hall administration purposes.
+                  </li>
+
+                  <li>
+                    • Do not exchange beds without authorization.
+                  </li>
+
+                  <li>
+                    • Any transfer must be processed through the official system.
+                  </li>
+                </ul>
+              </div>
+            </section>
+
+            {/* VERIFICATION */}
+            <section className="ticket-section mt-3">
+              <div className="rounded-xl border border-[#173f35]/15 bg-[#f4f8f5] p-3.5">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex gap-2.5">
+                    <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#173f35]" />
+
+                    <div>
+                      <h2 className="text-[10px] font-black uppercase tracking-[0.14em] text-[#173f35]">
+                        Digital Record
+                      </h2>
+
+                      <p className="mt-1 max-w-[125mm] text-[8.5px] leading-[1.5] text-slate-600">
+                        This allocation is recorded electronically in the
+                        Asogli Hall accommodation system. The system record
+                        should be treated as the authoritative accommodation
+                        record.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 text-right">
+                    <p className="text-[7px] font-bold uppercase tracking-wider text-slate-400">
+                      Generated
+                    </p>
+
+                    <p className="mt-0.5 text-[8px] font-semibold text-slate-700">
+                      {generatedDate}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* SIGNATURES */}
+            <section className="ticket-section mt-4">
+              <div className="grid grid-cols-2 gap-12">
+                <div>
+                  <div className="h-7 border-b border-slate-400" />
+
+                  <p className="mt-1.5 text-[8px] font-bold uppercase tracking-wider text-slate-500">
+                    Student Signature
+                  </p>
+
+                  <p className="mt-0.5 text-[8px] text-slate-400">
+                    {student.student_name}
+                  </p>
+                </div>
+
+                <div>
+                  <div className="h-7 border-b border-slate-400" />
+
+                  <p className="mt-1.5 text-[8px] font-bold uppercase tracking-wider text-slate-500">
+                    Hall Administration
+                  </p>
+
+                  <p className="mt-0.5 text-[8px] text-slate-400">
+                    Authorized Officer
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* FOOTER */}
+            <footer className="ticket-section mt-5 border-t border-black/10 pt-3">
+              <div className="flex items-end justify-between gap-4">
+                <div>
+                  <p className="text-[9px] font-black text-[#173f35]">
+                    ASOGLI HALL ACCOMMODATION SYSTEM
+                  </p>
+
+                  <p className="mt-0.5 text-[7.5px] text-slate-400">
+                    Official electronic accommodation record
+                  </p>
+                </div>
+
+                <div className="text-right">
+                  <p className="font-mono text-[8px] font-bold text-slate-500">
+                    {reference}
+                  </p>
+
+                  <p className="mt-0.5 text-[7px] text-slate-400">
+                    Allocation recorded: {allocationDateTime}
+                  </p>
+                </div>
+              </div>
+            </footer>
+          </div>
+        </section>
       </main>
     </>
-  );
-}
-
-function DetailCard({
-  label,
-  value,
-  valueClassName = "",
-  small = false,
-}: {
-  label: string;
-  value: string;
-  valueClassName?: string;
-  small?: boolean;
-}) {
-  return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-4">
-      <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-gray-400">
-        {label}
-      </p>
-
-      <p
-        className={`mt-1.5 break-words font-semibold text-gray-900 ${
-          small ? "text-xs" : "text-sm"
-        } ${valueClassName}`}
-      >
-        {value}
-      </p>
-    </div>
   );
 }
