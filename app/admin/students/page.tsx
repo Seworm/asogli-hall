@@ -2,14 +2,17 @@ import { createClient } from "@/lib/supabase/server";
 import StudentsControlPanel from "./StudentsControlPanel";
 
 type StudentRpcRow = {
-  id: string;
+  student_uuid: string;
   student_id: string;
   student_name: string;
   level: number | string;
   programme: string;
   gender: "male" | "female" | null;
   eligible: boolean;
-  activated: boolean;
+  access_code_used: boolean;
+  activated_at: string | null;
+  is_active: boolean;
+  user_id: string | null;
 };
 
 type Student = {
@@ -63,18 +66,18 @@ export default async function AdminStudentsPage() {
   );
 
   const students: Student[] = (
-    (studentData ?? []) as StudentRpcRow[]
-  ).map((student) => ({
-    id: student.id,
-    student_id: student.student_id,
-    student_name: student.student_name,
-    level: Number(student.level),
-    programme: student.programme,
-    gender: student.gender,
-    eligible: student.eligible,
-    activated: student.activated,
-    allocated: allocatedStudentIds.has(student.id),
-  }));
+  (studentData ?? []) as StudentRpcRow[]
+).map((student) => ({
+  id: student.student_uuid,
+  student_id: student.student_id,
+  student_name: student.student_name,
+  level: Number(student.level),
+  programme: student.programme,
+  gender: student.gender,
+  eligible: student.eligible,
+  activated: student.is_active,
+  allocated: allocatedStudentIds.has(student.student_uuid),
+}));
 
   const total = students.length;
 
