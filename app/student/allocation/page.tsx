@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   CircleUserRound,
   Home,
+  Printer,
   Info,
   ShieldCheck,
   Sparkles,
@@ -277,6 +278,17 @@ export default async function StudentAllocationPage() {
                   Your room assignment is active. You can view the current
                   occupants of your room below.
                 </p>
+
+                {/* PRINT TICKET ACTION */}
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <Link
+                    href="/student/allocation/ticket"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#173f35] shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:bg-[#f8f8f5] focus:outline-none focus:ring-2 focus:ring-white/40"
+                  >
+                    <Printer className="h-4 w-4" />
+                    Print allocation ticket
+                  </Link>
+                </div>
               </div>
 
               <div className="hidden h-44 w-44 place-items-center rounded-[2rem] border border-white/10 bg-white/5 lg:grid">
@@ -627,18 +639,17 @@ export default async function StudentAllocationPage() {
    * Count unique available rooms by block.
    * This is more useful for the Block -> Room -> Bed flow.
    */
-  const blockRoomCounts = availableBeds.reduce<Record<string, Set<string>>>(
-    (counts, bed) => {
-      if (!counts[bed.block_code]) {
-        counts[bed.block_code] = new Set();
-      }
+  const blockRoomCounts = availableBeds.reduce<
+    Record<string, Set<string>>
+  >((counts, bed) => {
+    if (!counts[bed.block_code]) {
+      counts[bed.block_code] = new Set();
+    }
 
-      counts[bed.block_code].add(bed.room_id);
+    counts[bed.block_code].add(bed.room_id);
 
-      return counts;
-    },
-    {}
-  );
+    return counts;
+  }, {});
 
   const blockOrder = ["DOME", "AHOE", "HLIHA", "BANKOE"];
 
