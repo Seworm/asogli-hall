@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
+  AlertCircle,
   ArrowRight,
   BedDouble,
   Building2,
@@ -10,11 +11,28 @@ import {
   House,
   LogOut,
   MapPin,
+  MessageSquareText,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import CancelAllocationButton from "./allocation/CancelAllocationButton/CancelAllocationButton";
+
+
+type ProblemReport = {
+  id: string;
+  report_number?: string | null;
+  category?: string | null;
+  priority?: string | null;
+  subject?: string | null;
+  description?: string | null;
+  status?: string | null;
+  resolution?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  resolved_at?: string | null;
+  closed_at?: string | null;
+};
 
 export default async function StudentPage() {
   const supabase = await createClient();
@@ -88,10 +106,7 @@ export default async function StudentPage() {
       {/* HEADER */}
       <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
         <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between px-5 sm:px-8 lg:px-10">
-          <Link
-            href="/student"
-            className="group flex items-center gap-3"
-          >
+          <Link href="/student" className="group flex items-center gap-3">
             <div className="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-2xl bg-[#173f35] shadow-sm">
               <div className="absolute inset-0 bg-gradient-to-br from-[#215b4c] to-[#102e27]" />
 
@@ -154,9 +169,7 @@ export default async function StudentPage() {
                 className="group inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
               >
                 <LogOut className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
-                <span className="hidden sm:inline">
-                  Sign out
-                </span>
+                <span className="hidden sm:inline">Sign out</span>
               </button>
             </form>
           </div>
@@ -182,9 +195,9 @@ export default async function StudentPage() {
               </h1>
 
               <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-500 sm:text-base">
-                Manage your Asogli Hall accommodation, view your
-                room assignment and keep your student details up to
-                date.
+                Manage your Asogli Hall accommodation, view your room
+                assignment, update your student details and report any
+                accommodation problems.
               </p>
             </div>
 
@@ -397,9 +410,7 @@ export default async function StudentPage() {
                       <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
                     </Link>
 
-                    <CancelAllocationButton
-                      studentId={student.id}
-                    />
+                    <CancelAllocationButton studentId={student.id} />
                   </div>
                 </div>
               ) : (
@@ -409,9 +420,9 @@ export default async function StudentPage() {
                   </h2>
 
                   <p className="mt-3 max-w-lg text-sm leading-6 text-slate-500">
-                    You do not currently have an active room
-                    allocation. Select an eligible room and bed from
-                    the accommodation portal.
+                    You do not currently have an active room allocation.
+                    Select an eligible room and bed from the accommodation
+                    portal.
                   </p>
 
                   <Link
@@ -482,13 +493,15 @@ export default async function StudentPage() {
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
                 Quick access
               </p>
+
               <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-950">
-                Accommodation tools
+                Student services
               </h2>
             </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {/* ROOM ALLOCATION */}
             <Link
               href="/student/allocation"
               className="group flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(16,24,40,0.035)] transition hover:-translate-y-0.5 hover:border-[#173f35]/20 hover:shadow-[0_12px_30px_rgba(16,24,40,0.07)]"
@@ -511,6 +524,7 @@ export default async function StudentPage() {
               <ArrowRight className="h-4 w-4 text-slate-300 transition group-hover:translate-x-1 group-hover:text-[#173f35]" />
             </Link>
 
+            {/* PROFILE */}
             <Link
               href="/student/profile"
               className="group flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(16,24,40,0.035)] transition hover:-translate-y-0.5 hover:border-[#c8a951]/40 hover:shadow-[0_12px_30px_rgba(16,24,40,0.07)]"
@@ -531,6 +545,83 @@ export default async function StudentPage() {
               </div>
 
               <ArrowRight className="h-4 w-4 text-slate-300 transition group-hover:translate-x-1 group-hover:text-[#173f35]" />
+            </Link>
+
+            {/* REPORT PROBLEM */}
+            <Link
+              href="/student/support/new"
+              className="group flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(16,24,40,0.035)] transition hover:-translate-y-0.5 hover:border-red-200 hover:shadow-[0_12px_30px_rgba(16,24,40,0.07)]"
+            >
+              <div className="flex items-center gap-4">
+                <div className="grid h-11 w-11 place-items-center rounded-xl bg-red-50 text-red-700">
+                  <AlertCircle className="h-5 w-5" />
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-slate-950">
+                    Report a Problem
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Report maintenance or accommodation issues.
+                  </p>
+                </div>
+              </div>
+
+              <ArrowRight className="h-4 w-4 text-slate-300 transition group-hover:translate-x-1 group-hover:text-red-700" />
+            </Link>
+
+            {/* MY REPORTS */}
+            <Link
+              href="/student/support"
+              className="group flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(16,24,40,0.035)] transition hover:-translate-y-0.5 hover:border-[#173f35]/20 hover:shadow-[0_12px_30px_rgba(16,24,40,0.07)]"
+            >
+              <div className="flex items-center gap-4">
+                <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#eef6f3] text-[#173f35]">
+                  <MessageSquareText className="h-5 w-5" />
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-slate-950">
+                    My Reports
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Track submitted problems and responses.
+                  </p>
+                </div>
+              </div>
+
+              <ArrowRight className="h-4 w-4 text-slate-300 transition group-hover:translate-x-1 group-hover:text-[#173f35]" />
+            </Link>
+          </div>
+        </section>
+
+        {/* SUPPORT NOTICE */}
+        <section className="mt-6 overflow-hidden rounded-2xl border border-[#173f35]/10 bg-[#173f35] p-5 shadow-[0_10px_30px_rgba(23,63,53,0.08)] sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-4">
+              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/10 text-[#c8a951]">
+                <MessageSquareText className="h-5 w-5" />
+              </div>
+
+              <div>
+                <p className="text-sm font-bold text-white">
+                  Having a problem in the Hall?
+                </p>
+
+                <p className="mt-1 max-w-2xl text-xs leading-5 text-white/60">
+                  Submit a support report and the Hall administration will
+                  track it through acknowledgement, investigation and
+                  resolution.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              href="/student/support/new"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-xs font-bold text-[#173f35] transition hover:bg-[#f8f2df]"
+            >
+              Report an issue
+              <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         </section>
