@@ -58,6 +58,7 @@ export default function LoginPage() {
 
       if (signInError || !data.user) {
         console.error("Sign-in failed:", signInError);
+
         setError("Invalid student number/email or password.");
         return;
       }
@@ -99,6 +100,12 @@ export default function LoginPage() {
 
         return;
       }
+
+      /*
+       * --------------------------------------------------------
+       * STUDENT LOGIN
+       * --------------------------------------------------------
+       */
 
       if (profile.role === "student") {
         const { data: student, error: studentError } = await supabase
@@ -144,8 +151,15 @@ export default function LoginPage() {
 
         router.replace("/student");
         router.refresh();
+
         return;
       }
+
+      /*
+       * --------------------------------------------------------
+       * ADMIN / SUPER ADMIN LOGIN
+       * --------------------------------------------------------
+       */
 
       if (
         profile.role === "admin" ||
@@ -153,8 +167,15 @@ export default function LoginPage() {
       ) {
         router.replace("/admin/dashboard");
         router.refresh();
+
         return;
       }
+
+      /*
+       * --------------------------------------------------------
+       * UNKNOWN ROLE
+       * --------------------------------------------------------
+       */
 
       await supabase.auth.signOut();
 
@@ -175,9 +196,14 @@ export default function LoginPage() {
   return (
     <main className="min-h-screen overflow-hidden bg-[#f7f8fc] text-slate-950">
       <div className="relative min-h-screen lg:grid lg:grid-cols-[1.2fr_0.8fr]">
-        {/* Decorative background */}
+
+        {/* =====================================================
+            DECORATIVE BACKGROUND
+        ====================================================== */}
+
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-[#c8a951]/10 blur-3xl" />
+
           <div className="absolute right-0 top-1/3 h-[32rem] w-[32rem] rounded-full bg-[#173f35]/10 blur-3xl" />
 
           <svg
@@ -195,7 +221,10 @@ export default function LoginPage() {
           </svg>
         </div>
 
-        {/* Brand / hero */}
+        {/* =====================================================
+            BRAND / HERO
+        ====================================================== */}
+
         <section className="relative flex min-h-[560px] flex-col justify-between overflow-hidden bg-[#173f35] px-6 py-8 text-white sm:px-10 lg:min-h-screen lg:px-16 lg:py-12">
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(200,169,81,0.18),transparent_30%),radial-gradient(circle_at_80%_80%,rgba(255,255,255,0.06),transparent_35%)]" />
 
@@ -209,6 +238,7 @@ export default function LoginPage() {
                 <p className="text-sm font-bold tracking-tight">
                   Asogli Hall
                 </p>
+
                 <p className="text-[10px] uppercase tracking-[0.22em] text-white/55">
                   Accommodation
                 </p>
@@ -219,6 +249,7 @@ export default function LoginPage() {
           <div className="relative z-10 mx-auto w-full max-w-2xl py-16 lg:py-0">
             <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/70 backdrop-blur">
               <Sparkles className="h-3.5 w-3.5 text-[#c8a951]" />
+
               UHAS residential allocation
             </div>
 
@@ -227,7 +258,9 @@ export default function LoginPage() {
               <br />
               Your hall.
               <br />
-              <span className="text-[#c8a951]">Your Asogli.</span>
+              <span className="text-[#c8a951]">
+                Your Asogli.
+              </span>
             </h1>
 
             <p className="mt-7 max-w-xl text-base leading-7 text-white/65 sm:text-lg">
@@ -236,10 +269,14 @@ export default function LoginPage() {
               of Health and Allied Sciences.
             </p>
 
-            {/* Architectural illustration */}
+            {/* =================================================
+                ARCHITECTURAL ILLUSTRATION
+            ================================================== */}
+
             <div className="mt-12 hidden max-w-xl lg:block">
               <div className="relative h-44 overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 backdrop-blur-sm">
                 <div className="absolute right-6 top-5 h-20 w-20 rounded-full border border-[#c8a951]/20" />
+
                 <div className="absolute right-10 top-9 h-12 w-12 rounded-full bg-[#c8a951]/10" />
 
                 <svg
@@ -253,11 +290,13 @@ export default function LoginPage() {
                     stroke="rgba(255,255,255,.28)"
                     strokeWidth="2"
                   />
+
                   <path
                     d="M180 160V60L270 10L360 60V160"
                     stroke="rgba(200,169,81,.7)"
                     strokeWidth="2"
                   />
+
                   <path
                     d="M360 160V80L440 35L520 80V160"
                     stroke="rgba(255,255,255,.28)"
@@ -299,6 +338,7 @@ export default function LoginPage() {
 
                 <div className="absolute bottom-5 left-6 flex items-center gap-2 text-xs text-white/50">
                   <CheckCircle2 className="h-4 w-4 text-[#c8a951]" />
+
                   Secure allocation platform
                 </div>
               </div>
@@ -313,9 +353,15 @@ export default function LoginPage() {
           </div>
         </section>
 
-        {/* Login */}
+        {/* =====================================================
+            LOGIN
+        ====================================================== */}
+
         <section className="relative flex items-center justify-center px-6 py-12 sm:px-10 lg:px-12">
           <div className="w-full max-w-md">
+
+            {/* Header */}
+
             <div className="mb-8">
               <div className="mb-6 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[#173f35] text-white shadow-lg shadow-[#173f35]/10">
                 <LockKeyhole className="h-5 w-5" />
@@ -335,6 +381,8 @@ export default function LoginPage() {
               </p>
             </div>
 
+            {/* Error */}
+
             {error && (
               <div
                 role="alert"
@@ -343,11 +391,19 @@ export default function LoginPage() {
                 <div className="mt-0.5 shrink-0">
                   <span className="block h-2 w-2 rounded-full bg-red-500" />
                 </div>
+
                 <p>{error}</p>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-5">
+            {/* Login Form */}
+
+            <form
+              onSubmit={handleSubmit}
+              className="space-y-5"
+            >
+              {/* Login ID */}
+
               <div>
                 <label
                   htmlFor="loginId"
@@ -373,6 +429,8 @@ export default function LoginPage() {
                 />
               </div>
 
+              {/* Password */}
+
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <label
@@ -396,7 +454,20 @@ export default function LoginPage() {
                   disabled={loading}
                   className="h-14 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm shadow-sm outline-none transition placeholder:text-slate-400 focus:border-[#173f35] focus:ring-4 focus:ring-[#173f35]/10 disabled:cursor-not-allowed disabled:opacity-60"
                 />
+
+                {/* Forgot Password */}
+
+                <div className="mt-2 flex justify-end">
+                  <Link
+                    href="/forgot-password"
+                    className="text-xs font-semibold text-[#173f35] transition hover:text-[#c8a951]"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
               </div>
+
+              {/* Submit */}
 
               <button
                 type="submit"
@@ -406,22 +477,28 @@ export default function LoginPage() {
                 {loading ? (
                   <>
                     <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+
                     Signing in...
                   </>
                 ) : (
                   <>
                     Sign in
+
                     <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
                   </>
                 )}
               </button>
             </form>
 
+            {/* New Student */}
+
             <div className="my-8 flex items-center gap-3">
               <div className="h-px flex-1 bg-slate-200" />
+
               <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
                 New student
               </span>
+
               <div className="h-px flex-1 bg-slate-200" />
             </div>
 
@@ -433,6 +510,7 @@ export default function LoginPage() {
                 <p className="text-sm font-bold text-slate-900">
                   Activate your account
                 </p>
+
                 <p className="mt-1 text-xs text-slate-500">
                   First time accessing Asogli Hall?
                 </p>
@@ -443,6 +521,8 @@ export default function LoginPage() {
               </div>
             </Link>
 
+            {/* Security Notice */}
+
             <div className="mt-8 flex items-start gap-3 rounded-2xl bg-slate-100/80 p-4">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#173f35]" />
 
@@ -452,6 +532,8 @@ export default function LoginPage() {
                 authenticated before access is granted.
               </p>
             </div>
+
+            {/* Home */}
 
             <div className="mt-8 text-center">
               <Link
