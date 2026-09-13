@@ -61,6 +61,12 @@ export default async function AdminAllocationsPage() {
   const allocationRows = (allocations ?? []) as Allocation[];
   const unallocatedRows = (unallocated ?? []) as UnallocatedStudent[];
 
+  /*
+   * admin_allocations() should already return only active allocations.
+   *
+   * We still filter here defensively so the UI never treats historical
+   * cancelled/transferred records as current allocations.
+   */
   const activeAllocations = allocationRows.filter(
     (allocation) => allocation.status === "active"
   );
@@ -225,8 +231,8 @@ export default async function AdminAllocationsPage() {
         </div>
 
         <div className="p-6">
-          <AllocationControlPanel
-  initialAllocations={allocationRows}
+          <TransferAllocation
+  initialAllocations={activeAllocations}
   initialUnallocated={unallocatedRows}
 />
         </div>
@@ -257,9 +263,7 @@ function Stat({
       className={[
         "group rounded-2xl border bg-white p-5 shadow-sm transition-all duration-200",
         "hover:-translate-y-0.5 hover:shadow-md",
-        alert
-          ? "border-amber-200"
-          : "border-slate-200",
+        alert ? "border-amber-200" : "border-slate-200",
       ].join(" ")}
     >
       <div className="flex items-start justify-between">
