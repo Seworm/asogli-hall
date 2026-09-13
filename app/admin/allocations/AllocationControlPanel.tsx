@@ -65,6 +65,7 @@ type Confirmation =
   | {
       type: "cancel";
       allocationId: string;
+      studentId: string;
       studentName: string;
     }
   | null;
@@ -104,7 +105,18 @@ function genderLabel(gender: string | null) {
 function genderRuleLabel(rule: Bed["room_gender_rule"]) {
   if (rule === "male_only") return "Male only";
   if (rule === "female_only") return "Female only";
+
   return "Mixed";
+}
+
+function initials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
 }
 
 export default function AllocationControlPanel({
@@ -155,7 +167,8 @@ export default function AllocationControlPanel({
   }, [initialUnallocated, search]);
 
   const selectedBedDetails = useMemo(
-    () => beds.find((bed) => bed.bed_id === selectedBed) ?? null,
+    () =>
+      beds.find((bed) => bed.bed_id === selectedBed) ?? null,
     [beds, selectedBed]
   );
 
@@ -167,6 +180,7 @@ export default function AllocationControlPanel({
     setBeds([]);
     setSelectedBed("");
     setError("");
+    setMessage("");
 
     if (!nextBlock || !gender) {
       return;
@@ -214,12 +228,21 @@ export default function AllocationControlPanel({
       return;
     }
 
+    if (!selectedStudent.activated) {
+      setError(
+        "This student has not completed account activation."
+      );
+      return;
+    }
+
     if (!selectedBed) {
       setError("Select a bed.");
       return;
     }
 
-    const bed = beds.find((item) => item.bed_id === selectedBed);
+    const bed = beds.find(
+      (item) => item.bed_id === selectedBed
+    );
 
     if (!bed) {
       setError(
@@ -229,6 +252,7 @@ export default function AllocationControlPanel({
     }
 
     setError("");
+    setMessage("");
 
     setConfirmation({
       type: "allocate",
@@ -252,7 +276,7 @@ export default function AllocationControlPanel({
     setError("");
 
     const { error: rpcError } = await supabase.rpc(
-      "allocate_bed",
+      "allocate_student_bed",
       {
         p_student_id: student.id,
         p_bed_id: bed.bed_id,
@@ -283,6 +307,7 @@ export default function AllocationControlPanel({
 
   function requestCancellation(
     allocationId: string,
+    studentId: string,
     studentName: string
   ) {
     if (processing) {
@@ -295,6 +320,7 @@ export default function AllocationControlPanel({
     setConfirmation({
       type: "cancel",
       allocationId,
+      studentId,
       studentName,
     });
   }
@@ -308,7 +334,7 @@ export default function AllocationControlPanel({
     }
 
     const {
-      allocationId,
+      studentId,
       studentName,
     } = confirmation;
 
@@ -317,9 +343,9 @@ export default function AllocationControlPanel({
     setError("");
 
     const { error: rpcError } = await supabase.rpc(
-      "cancel_allocation",
+      "cancel_student_allocation",
       {
-        p_allocation_id: allocationId,
+        p_student_id: studentId,
         p_reason: "Cancelled by administrator",
       }
     );
@@ -366,7 +392,9 @@ export default function AllocationControlPanel({
 
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold">
-                {message ? "Allocation updated" : "Action could not be completed"}
+                {message
+                  ? "Allocation updated"
+                  : "Action could not be completed"}
               </div>
 
               <div className="mt-1 text-sm opacity-90">
@@ -403,9 +431,9 @@ export default function AllocationControlPanel({
                 </h2>
 
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-white/70">
-                  Select an eligible student, choose a compatible block,
-                  then assign an available bed. Final validation is performed
-                  by the database.
+                  Select an eligible student, choose a compatible
+                  block, then assign an available bed. Final
+                  validation is performed by the database.
                 </p>
               </div>
 
@@ -414,6 +442,7 @@ export default function AllocationControlPanel({
                   <div className="text-xl font-bold">
                     {initialUnallocated.length}
                   </div>
+
                   <div className="mt-1 text-[11px] uppercase tracking-wide text-white/60">
                     Unallocated
                   </div>
@@ -423,13 +452,17 @@ export default function AllocationControlPanel({
                   <div className="text-xl font-bold">
                     {initialAllocations.length}
                   </div>
+
                   <div className="mt-1 text-[11px] uppercase tracking-wide text-white/60">
                     Allocated
                   </div>
                 </div>
 
                 <div className="hidden rounded-2xl border border-white/10 bg-white/10 px-4 py-3 backdrop-blur sm:block">
-                  <div className="text-xl font-bold">4</div>
+                  <div className="text-xl font-bold">
+                    4
+                  </div>
+
                   <div className="mt-1 text-[11px] uppercase tracking-wide text-white/60">
                     Blocks
                   </div>
@@ -451,9 +484,13 @@ export default function AllocationControlPanel({
                     <h3 className="font-bold text-slate-900">
                       Select student
                     </h3>
+
                     <p className="text-xs text-slate-500">
                       {filteredUnallocated.length} student
-                      {filteredUnallocated.length === 1 ? "" : "s"} shown
+                      {filteredUnallocated.length === 1
+                        ? ""
+                        : "s"}{" "}
+                      shown
                     </p>
                   </div>
                 </div>
@@ -485,7 +522,8 @@ export default function AllocationControlPanel({
                       </div>
 
                       <p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">
-                        Try another student ID, name, programme or level.
+                        Try another student ID, name, programme or
+                        level.
                       </p>
                     </div>
                   ) : (
@@ -515,12 +553,7 @@ export default function AllocationControlPanel({
                                 : "bg-slate-100 text-slate-600 group-hover:bg-[#f8f2df] group-hover:text-[#173f35]",
                             ].join(" ")}
                           >
-                            {student.student_name
-                              .split(" ")
-                              .slice(0, 2)
-                              .map((part) => part[0])
-                              .join("")
-                              .toUpperCase()}
+                            {initials(student.student_name)}
                           </div>
 
                           <div className="min-w-0 flex-1">
@@ -555,6 +588,12 @@ export default function AllocationControlPanel({
                               >
                                 {genderLabel(student.gender)}
                               </span>
+
+                              {!student.activated && (
+                                <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">
+                                  Not activated
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -586,6 +625,7 @@ export default function AllocationControlPanel({
                     <h3 className="font-bold text-slate-900">
                       Choose accommodation
                     </h3>
+
                     <p className="text-xs text-slate-500">
                       Only compatible available beds are displayed
                     </p>
@@ -605,12 +645,9 @@ export default function AllocationControlPanel({
                 {selectedStudent ? (
                   <div className="flex items-center gap-3">
                     <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#173f35] text-sm font-bold text-white">
-                      {selectedStudent.student_name
-                        .split(" ")
-                        .slice(0, 2)
-                        .map((part) => part[0])
-                        .join("")
-                        .toUpperCase()}
+                      {initials(
+                        selectedStudent.student_name
+                      )}
                     </div>
 
                     <div className="min-w-0 flex-1">
@@ -625,7 +662,9 @@ export default function AllocationControlPanel({
                     </div>
 
                     <div className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
-                      {genderLabel(selectedStudent.gender)}
+                      {genderLabel(
+                        selectedStudent.gender
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -638,6 +677,7 @@ export default function AllocationControlPanel({
                       <div className="text-sm font-semibold text-slate-700">
                         No student selected
                       </div>
+
                       <div className="mt-1 text-xs text-slate-500">
                         Select a student from the list first.
                       </div>
@@ -646,21 +686,42 @@ export default function AllocationControlPanel({
                 )}
               </div>
 
-              {!selectedStudent?.gender && selectedStudent && (
-                <div className="mt-4 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              {!selectedStudent?.gender &&
+                selectedStudent && (
+                  <div className="mt-4 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
 
-                  <div className="text-xs leading-5">
-                    <div className="font-bold">
-                      Gender required
-                    </div>
-                    <div className="mt-1">
-                      This student must have a recorded gender before
-                      accommodation can be assigned.
+                    <div className="text-xs leading-5">
+                      <div className="font-bold">
+                        Gender required
+                      </div>
+
+                      <div className="mt-1">
+                        This student must have a recorded gender
+                        before accommodation can be assigned.
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
+
+              {selectedStudent &&
+                selectedStudent.gender &&
+                !selectedStudent.activated && (
+                  <div className="mt-4 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+
+                    <div className="text-xs leading-5">
+                      <div className="font-bold">
+                        Activation required
+                      </div>
+
+                      <div className="mt-1">
+                        This student must complete account activation
+                        before accommodation can be assigned.
+                      </div>
+                    </div>
+                  </div>
+                )}
 
               {/* Block */}
               <label className="mt-6 block text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
@@ -677,13 +738,16 @@ export default function AllocationControlPanel({
                       type="button"
                       disabled={
                         !selectedStudent?.gender ||
+                        !selectedStudent?.activated ||
                         loadingBeds
                       }
                       onClick={() =>
                         loadBeds(
                           item.code,
-                          selectedStudent?.gender === "male" ||
-                            selectedStudent?.gender === "female"
+                          selectedStudent?.gender ===
+                            "male" ||
+                            selectedStudent?.gender ===
+                              "female"
                             ? selectedStudent.gender
                             : null
                         )
@@ -803,6 +867,7 @@ export default function AllocationControlPanel({
                   processing ||
                   !selectedStudent ||
                   !selectedStudent.gender ||
+                  !selectedStudent.activated ||
                   !selectedBed
                 }
                 onClick={requestAllocation}
@@ -815,9 +880,11 @@ export default function AllocationControlPanel({
 
               <div className="mt-4 flex items-start gap-2 text-[11px] leading-5 text-slate-400">
                 <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+
                 <span>
-                  Gender restrictions, room status, bed status and duplicate
-                  allocations are enforced by the database.
+                  Gender restrictions, room status, bed status,
+                  reservations and duplicate allocations are enforced
+                  by the database.
                 </span>
               </div>
             </div>
@@ -858,18 +925,23 @@ export default function AllocationControlPanel({
                   <th className="px-6 py-4 font-bold">
                     Student
                   </th>
+
                   <th className="px-6 py-4 font-bold">
                     Gender
                   </th>
+
                   <th className="px-6 py-4 font-bold">
                     Location
                   </th>
+
                   <th className="px-6 py-4 font-bold">
                     Bed
                   </th>
+
                   <th className="px-6 py-4 font-bold">
                     Allocated
                   </th>
+
                   <th className="px-6 py-4 text-right font-bold">
                     Action
                   </th>
@@ -885,12 +957,9 @@ export default function AllocationControlPanel({
                     <td className="px-6 py-5">
                       <div className="flex items-center gap-3">
                         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#173f35]/10 text-xs font-bold text-[#173f35]">
-                          {allocation.student_name
-                            .split(" ")
-                            .slice(0, 2)
-                            .map((part) => part[0])
-                            .join("")
-                            .toUpperCase()}
+                          {initials(
+                            allocation.student_name
+                          )}
                         </div>
 
                         <div className="min-w-0">
@@ -924,6 +993,7 @@ export default function AllocationControlPanel({
                     <td className="px-6 py-5">
                       <div className="inline-flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2">
                         <BedDouble className="h-3.5 w-3.5 text-slate-500" />
+
                         <span className="font-bold text-slate-700">
                           Bed {allocation.bed_number}
                         </span>
@@ -931,7 +1001,9 @@ export default function AllocationControlPanel({
                     </td>
 
                     <td className="px-6 py-5 text-xs text-slate-500">
-                      {formatDate(allocation.allocated_at)}
+                      {formatDate(
+                        allocation.allocated_at
+                      )}
                     </td>
 
                     <td className="px-6 py-5 text-right">
@@ -941,6 +1013,7 @@ export default function AllocationControlPanel({
                         onClick={() =>
                           requestCancellation(
                             allocation.allocation_id,
+                            allocation.student_id,
                             allocation.student_name
                           )
                         }
@@ -968,7 +1041,8 @@ export default function AllocationControlPanel({
                       </div>
 
                       <p className="mt-1 text-xs text-slate-500">
-                        Student accommodation assignments will appear here.
+                        Student accommodation assignments will
+                        appear here.
                       </p>
                     </td>
                   </tr>
@@ -1040,12 +1114,9 @@ export default function AllocationControlPanel({
 
                     <div className="mt-2 flex items-center gap-3">
                       <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#173f35] text-xs font-bold text-white">
-                        {confirmation.student.student_name
-                          .split(" ")
-                          .slice(0, 2)
-                          .map((part) => part[0])
-                          .join("")
-                          .toUpperCase()}
+                        {initials(
+                          confirmation.student.student_name
+                        )}
                       </div>
 
                       <div>
@@ -1104,9 +1175,11 @@ export default function AllocationControlPanel({
 
                   <div className="flex gap-2 rounded-xl bg-emerald-50 p-3 text-xs leading-5 text-emerald-700">
                     <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+
                     <span>
-                      The database will perform the final availability,
-                      gender and duplicate-allocation checks.
+                      The database will perform the final
+                      availability, gender, reservation and
+                      duplicate-allocation checks.
                     </span>
                   </div>
                 </div>
@@ -1122,15 +1195,16 @@ export default function AllocationControlPanel({
                       <span className="font-bold">
                         {confirmation.studentName}
                       </span>{" "}
-                      will be cancelled and the associated bed will be
-                      released.
+                      will be cancelled and the associated bed will
+                      be released.
                     </p>
                   </div>
 
                   <div className="flex gap-2 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-                    This action changes the accommodation record and is
-                    recorded in the audit trail.
+
+                    This action changes the accommodation record
+                    and is recorded in the audit trail.
                   </div>
                 </div>
               )}

@@ -1,21 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle,
-  ArrowRight,
   BedDouble,
   Check,
   CheckCircle2,
   ChevronRight,
   Loader2,
   MapPin,
+  Search,
   ShieldCheck,
   UserRound,
+  Users,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { useRouter } from "next/navigation";
 
 type Allocation = {
   allocation_id: string;
@@ -33,6 +34,17 @@ type Allocation = {
   status: string;
 };
 
+type UnallocatedStudent = {
+  id: string;
+  student_id: string;
+  student_name: string;
+  level: string;
+  programme: string;
+  gender: string | null;
+  email: string | null;
+  activated: boolean;
+};
+
 type Bed = {
   bed_id: string;
   room_id: string;
@@ -40,12 +52,23 @@ type Bed = {
   block_name: string;
   room_number: string;
   bed_number: number;
-  room_gender_rule:
-    | "any"
-    | "male_only"
-    | "female_only";
+  room_gender_rule: "any" | "male_only" | "female_only";
   capacity: number;
 };
+
+type Confirmation =
+  | {
+      type: "allocate";
+      student: UnallocatedStudent;
+      bed: Bed;
+    }
+  | {
+      type: "cancel";
+      allocationId: string;
+      studentId: string;
+      studentName: string;
+    }
+  | null;
 
 const BLOCKS = [
   { code: "DOME", name: "Dome" },
@@ -53,6 +76,14 @@ const BLOCKS = [
   { code: "HLIHA", name: "Hliha" },
   { code: "BANKOE", name: "Bankoe" },
 ];
+
+function formatDate(date: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  }).format(new Date(date));
+}
 
 function floorFromRoom(roomNumber: string) {
   const number = Number(roomNumber);
@@ -62,30 +93,84 @@ function floorFromRoom(roomNumber: string) {
   if (number >= 21 && number <= 30) return "Second floor";
   if (number >= 31 && number <= 40) return "Third floor";
 
-  return "Unknown floor";
+  return "Floor unavailable";
 }
 
-export default function TransferAllocation({
-  allocations,
+function genderLabel(gender: string | null) {
+  if (!gender) return "Not recorded";
+
+  return gender.charAt(0).toUpperCase() + gender.slice(1);
+}
+
+function genderRuleLabel(rule: Bed["room_gender_rule"]) {
+  if (rule === "male_only") return "Male only";
+  if (rule === "female_only") return "Female only";
+
+  return "Mixed";
+}
+
+function initials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+}
+
+export default function AllocationControlPanel({
+  initialAllocations,
+  initialUnallocated,
 }: {
-  allocations: Allocation[];
+  initialAllocations: Allocation[];
+  initialUnallocated: UnallocatedStudent[];
 }) {
   const router = useRouter();
   const supabase = createClient();
 
-  const [selected, setSelected] =
-    useState<Allocation | null>(null);
+  const [search, setSearch] = useState("");
+  const [selectedStudent, setSelectedStudent] =
+    useState<UnallocatedStudent | null>(null);
 
   const [block, setBlock] = useState("");
   const [beds, setBeds] = useState<Bed[]>([]);
   const [selectedBed, setSelectedBed] = useState("");
 
   const [loadingBeds, setLoadingBeds] = useState(false);
-  const [transferring, setTransferring] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [processing, setProcessing] = useState(false);
 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
+  const [confirmation, setConfirmation] =
+    useState<Confirmation>(null);
+
+  const filteredUnallocated = useMemo(() => {
+    const term = search.trim().toLowerCase();
+
+    if (!term) {
+      return initialUnallocated;
+    }
+
+    return initialUnallocated.filter((student) =>
+      [
+        student.student_id,
+        student.student_name,
+        student.programme,
+        student.level,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term)
+    );
+  }, [initialUnallocated, search]);
+
+  const selectedBedDetails = useMemo(
+    () =>
+      beds.find((bed) => bed.bed_id === selectedBed) ?? null,
+    [beds, selectedBed]
+  );
 
   async function loadBeds(
     nextBlock: string,
@@ -103,693 +188,1067 @@ export default function TransferAllocation({
 
     setLoadingBeds(true);
 
-    try {
-      const { data, error: rpcError } =
-        await supabase.rpc("available_beds", {
-          p_block_code: nextBlock,
-          p_gender: gender,
-        });
-
-      if (rpcError) {
-        setError(
-          rpcError.message ||
-            "Unable to load available beds."
-        );
-        return;
+    const { data, error: rpcError } = await supabase.rpc(
+      "available_beds",
+      {
+        p_block_code: nextBlock,
+        p_gender: gender,
       }
+    );
 
-      setBeds((data ?? []) as Bed[]);
-    } catch {
-      setError(
-        "Unable to load available beds. Please try again."
-      );
-    } finally {
-      setLoadingBeds(false);
+    setLoadingBeds(false);
+
+    if (rpcError) {
+      setError(rpcError.message);
+      return;
     }
+
+    setBeds((data ?? []) as Bed[]);
   }
 
-  function selectAllocation(allocation: Allocation) {
-    setSelected(allocation);
+  function chooseStudent(student: UnallocatedStudent) {
+    setSelectedStudent(student);
     setBlock("");
     setBeds([]);
     setSelectedBed("");
     setMessage("");
     setError("");
-    setConfirming(false);
   }
 
-  function validateTransfer() {
-    if (!selected) {
-      setError("Select an allocation.");
-      return false;
+  function requestAllocation() {
+    if (!selectedStudent) {
+      setError("Select a student.");
+      return;
+    }
+
+    if (!selectedStudent.gender) {
+      setError(
+        "This student has no recorded gender. Set gender before allocation."
+      );
+      return;
+    }
+
+    if (!selectedStudent.activated) {
+      setError(
+        "This student has not completed account activation."
+      );
+      return;
     }
 
     if (!selectedBed) {
-      setError("Select the new bed.");
-      return false;
+      setError("Select a bed.");
+      return;
     }
 
-    if (selectedBed === selected.bed_id) {
+    const bed = beds.find(
+      (item) => item.bed_id === selectedBed
+    );
+
+    if (!bed) {
       setError(
-        "The new bed must be different from the current bed."
+        "The selected bed is no longer available. Refresh the list and try again."
       );
-      return false;
-    }
-
-    return true;
-  }
-
-  function openTransferConfirmation() {
-    if (!validateTransfer()) {
       return;
     }
 
     setError("");
     setMessage("");
-    setConfirming(true);
+
+    setConfirmation({
+      type: "allocate",
+      student: selectedStudent,
+      bed,
+    });
   }
 
-  async function transfer() {
-    if (!validateTransfer()) {
+  async function allocate() {
+    if (
+      !confirmation ||
+      confirmation.type !== "allocate"
+    ) {
       return;
     }
 
-    if (!selected) {
-      return;
-    }
+    const { student, bed } = confirmation;
 
-    setConfirming(false);
-    setTransferring(true);
+    setProcessing(true);
     setMessage("");
     setError("");
 
-    try {
-      const { error: rpcError } =
-        await supabase.rpc("transfer_allocation", {
-          p_allocation_id: selected.allocation_id,
-          p_new_bed_id: selectedBed,
-          p_notes: "Admin transfer",
-        });
-
-      if (rpcError) {
-        setError(
-          rpcError.message ||
-            "The allocation could not be transferred."
-        );
-        return;
+    const { error: rpcError } = await supabase.rpc(
+      "allocate_student_bed",
+      {
+        p_student_id: student.id,
+        p_bed_id: bed.bed_id,
+        p_notes: "Admin allocation",
       }
+    );
 
-      setMessage(
-        `${selected.student_name} was transferred successfully.`
-      );
+    setProcessing(false);
+    setConfirmation(null);
 
-      setSelected(null);
-      setBlock("");
-      setBeds([]);
-      setSelectedBed("");
-
-      router.refresh();
-    } catch {
-      setError(
-        "Unable to complete the transfer. Please try again."
-      );
-    } finally {
-      setTransferring(false);
+    if (rpcError) {
+      setError(rpcError.message);
+      return;
     }
+
+    setMessage(
+      `${student.student_name} has been allocated successfully.`
+    );
+
+    setSelectedStudent(null);
+    setBeds([]);
+    setSelectedBed("");
+    setBlock("");
+    setSearch("");
+
+    router.refresh();
   }
 
-  const selectedNewBed =
-    beds.find((bed) => bed.bed_id === selectedBed) ?? null;
+  function requestCancellation(
+    allocationId: string,
+    studentId: string,
+    studentName: string
+  ) {
+    if (processing) {
+      return;
+    }
+
+    setError("");
+    setMessage("");
+
+    setConfirmation({
+      type: "cancel",
+      allocationId,
+      studentId,
+      studentName,
+    });
+  }
+
+  async function cancelAllocation() {
+    if (
+      !confirmation ||
+      confirmation.type !== "cancel"
+    ) {
+      return;
+    }
+
+    const {
+      studentId,
+      studentName,
+    } = confirmation;
+
+    setProcessing(true);
+    setMessage("");
+    setError("");
+
+    const { error: rpcError } = await supabase.rpc(
+      "cancel_student_allocation",
+      {
+        p_student_id: studentId,
+        p_reason: "Cancelled by administrator",
+      }
+    );
+
+    setProcessing(false);
+    setConfirmation(null);
+
+    if (rpcError) {
+      setError(rpcError.message);
+      return;
+    }
+
+    setMessage(
+      `Allocation for ${studentName} was cancelled.`
+    );
+
+    router.refresh();
+  }
+
+  function closeConfirmation() {
+    if (!processing) {
+      setConfirmation(null);
+    }
+  }
 
   return (
     <>
-      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-[0_12px_45px_rgba(16,24,40,0.06)]">
-        {/* Header */}
-        <div className="relative overflow-hidden border-b border-slate-100 bg-[#173f35] px-6 py-7 text-white sm:px-8">
-          <div className="absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[#c8a951]/10" />
+      <div className="space-y-8">
+        {/* Feedback */}
+        {(message || error) && (
+          <div
+            className={[
+              "flex items-start gap-3 rounded-2xl border p-4 shadow-sm",
+              message
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-red-200 bg-red-50 text-red-800",
+            ].join(" ")}
+          >
+            {message ? (
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+            )}
 
-          <div className="absolute -bottom-20 left-1/3 h-36 w-36 rounded-full bg-white/5" />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold">
+                {message
+                  ? "Allocation updated"
+                  : "Action could not be completed"}
+              </div>
 
-          <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <div className="grid h-9 w-9 place-items-center rounded-xl bg-white/10">
-                  <ArrowRight className="h-4 w-4 text-[#d9bd6c]" />
+              <div className="mt-1 text-sm opacity-90">
+                {message || error}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMessage("");
+                setError("");
+              }}
+              className="rounded-lg p-1 opacity-60 transition hover:bg-black/5 hover:opacity-100"
+              aria-label="Dismiss"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Allocation workspace */}
+        <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_12px_40px_rgba(16,24,40,0.06)]">
+          <div className="border-b border-slate-200/80 bg-gradient-to-r from-[#173f35] via-[#1d5145] to-[#173f35] px-6 py-7 text-white lg:px-8">
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+              <div>
+                <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/80">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Administrator allocation
                 </div>
 
-                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white/50">
-                  Accommodation management
-                </span>
-              </div>
+                <h2 className="text-2xl font-bold tracking-tight">
+                  Assign a student to a bed
+                </h2>
 
-              <h3 className="mt-4 text-2xl font-black tracking-tight">
-                Transfer allocation
-              </h3>
-
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-white/60">
-                Move a student from their current bed to
-                another compatible available bed.
-              </p>
-            </div>
-
-            <div className="hidden h-16 w-16 shrink-0 place-items-center rounded-2xl bg-white/10 sm:grid">
-              <BedDouble className="h-8 w-8 text-[#d9bd6c]" />
-            </div>
-          </div>
-        </div>
-
-        <div className="grid gap-6 p-5 sm:p-7 lg:grid-cols-[0.95fr_1.05fr]">
-          {/* Current allocations */}
-          <div>
-            <div className="mb-4 flex items-end justify-between">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.17em] text-slate-400">
-                  Step 1
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-white/70">
+                  Select an eligible student, choose a compatible
+                  block, then assign an available bed. Final
+                  validation is performed by the database.
                 </p>
-
-                <h4 className="mt-1 text-lg font-black text-slate-950">
-                  Current allocations
-                </h4>
               </div>
 
-              <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500">
-                {allocations.length} active
-              </span>
-            </div>
-
-            <div className="max-h-[27rem] overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50/50">
-              {allocations.length === 0 ? (
-                <div className="flex min-h-40 flex-col items-center justify-center p-6 text-center">
-                  <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white">
-                    <UserRound className="h-5 w-5 text-slate-400" />
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-white/10 bg-white/10 px-4 py-3 backdrop-blur">
+                  <div className="text-xl font-bold">
+                    {initialUnallocated.length}
                   </div>
 
-                  <p className="mt-4 text-sm font-bold text-slate-700">
-                    No active allocations
-                  </p>
-
-                  <p className="mt-1 text-xs text-slate-400">
-                    There are currently no students available
-                    for transfer.
-                  </p>
+                  <div className="mt-1 text-[11px] uppercase tracking-wide text-white/60">
+                    Unallocated
+                  </div>
                 </div>
-              ) : (
-                allocations.map((allocation) => {
-                  const isSelected =
-                    selected?.allocation_id ===
-                    allocation.allocation_id;
+
+                <div className="rounded-2xl border border-white/10 bg-white/10 px-4 py-3 backdrop-blur">
+                  <div className="text-xl font-bold">
+                    {initialAllocations.length}
+                  </div>
+
+                  <div className="mt-1 text-[11px] uppercase tracking-wide text-white/60">
+                    Allocated
+                  </div>
+                </div>
+
+                <div className="hidden rounded-2xl border border-white/10 bg-white/10 px-4 py-3 backdrop-blur sm:block">
+                  <div className="text-xl font-bold">
+                    4
+                  </div>
+
+                  <div className="mt-1 text-[11px] uppercase tracking-wide text-white/60">
+                    Blocks
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.9fr)]">
+            {/* Student selection */}
+            <div className="border-b border-slate-200 p-6 lg:border-b-0 lg:border-r lg:p-8">
+              <div className="mb-5">
+                <div className="flex items-center gap-2">
+                  <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#f8f2df] text-[#173f35]">
+                    <Users className="h-4 w-4" />
+                  </div>
+
+                  <div>
+                    <h3 className="font-bold text-slate-900">
+                      Select student
+                    </h3>
+
+                    <p className="text-xs text-slate-500">
+                      {filteredUnallocated.length} student
+                      {filteredUnallocated.length === 1
+                        ? ""
+                        : "s"}{" "}
+                      shown
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+
+                <input
+                  value={search}
+                  onChange={(event) =>
+                    setSearch(event.target.value)
+                  }
+                  placeholder="Search ID, name, programme or level"
+                  className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-11 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-[#173f35] focus:bg-white focus:ring-4 focus:ring-[#173f35]/10"
+                />
+              </div>
+
+              <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200">
+                <div className="max-h-[430px] overflow-y-auto">
+                  {filteredUnallocated.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+                      <div className="grid h-12 w-12 place-items-center rounded-2xl bg-slate-100">
+                        <Users className="h-5 w-5 text-slate-400" />
+                      </div>
+
+                      <div className="mt-4 text-sm font-semibold text-slate-800">
+                        No students found
+                      </div>
+
+                      <p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">
+                        Try another student ID, name, programme or
+                        level.
+                      </p>
+                    </div>
+                  ) : (
+                    filteredUnallocated.map((student) => {
+                      const selected =
+                        selectedStudent?.id === student.id;
+
+                      return (
+                        <button
+                          key={student.id}
+                          type="button"
+                          onClick={() =>
+                            chooseStudent(student)
+                          }
+                          className={[
+                            "group flex w-full items-center gap-4 border-b border-slate-100 p-4 text-left transition last:border-b-0",
+                            selected
+                              ? "bg-[#173f35]/[0.055]"
+                              : "hover:bg-slate-50",
+                          ].join(" ")}
+                        >
+                          <div
+                            className={[
+                              "grid h-11 w-11 shrink-0 place-items-center rounded-xl text-sm font-bold transition",
+                              selected
+                                ? "bg-[#173f35] text-white"
+                                : "bg-slate-100 text-slate-600 group-hover:bg-[#f8f2df] group-hover:text-[#173f35]",
+                            ].join(" ")}
+                          >
+                            {initials(student.student_name)}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-semibold text-slate-900">
+                              {student.student_name}
+                            </div>
+
+                            <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-slate-500">
+                              <span>
+                                {student.student_id}
+                              </span>
+
+                              <span>•</span>
+
+                              <span>
+                                Level {student.level}
+                              </span>
+                            </div>
+
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">
+                                {student.programme}
+                              </span>
+
+                              <span
+                                className={[
+                                  "rounded-full px-2 py-1 text-[10px] font-semibold",
+                                  student.gender
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-amber-50 text-amber-700",
+                                ].join(" ")}
+                              >
+                                {genderLabel(student.gender)}
+                              </span>
+
+                              {!student.activated && (
+                                <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">
+                                  Not activated
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <ChevronRight
+                            className={[
+                              "h-4 w-4 shrink-0 transition",
+                              selected
+                                ? "text-[#173f35]"
+                                : "text-slate-300 group-hover:text-slate-500",
+                            ].join(" ")}
+                          />
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Bed assignment */}
+            <div className="p-6 lg:p-8">
+              <div className="mb-5">
+                <div className="flex items-center gap-2">
+                  <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#f8f2df] text-[#173f35]">
+                    <BedDouble className="h-4 w-4" />
+                  </div>
+
+                  <div>
+                    <h3 className="font-bold text-slate-900">
+                      Choose accommodation
+                    </h3>
+
+                    <p className="text-xs text-slate-500">
+                      Only compatible available beds are displayed
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Selected student */}
+              <div
+                className={[
+                  "rounded-2xl border p-4 transition",
+                  selectedStudent
+                    ? "border-[#173f35]/15 bg-[#173f35]/[0.035]"
+                    : "border-slate-200 bg-slate-50",
+                ].join(" ")}
+              >
+                {selectedStudent ? (
+                  <div className="flex items-center gap-3">
+                    <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#173f35] text-sm font-bold text-white">
+                      {initials(
+                        selectedStudent.student_name
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-bold text-slate-900">
+                        {selectedStudent.student_name}
+                      </div>
+
+                      <div className="mt-1 text-xs text-slate-500">
+                        {selectedStudent.student_id} · Level{" "}
+                        {selectedStudent.level}
+                      </div>
+                    </div>
+
+                    <div className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
+                      {genderLabel(
+                        selectedStudent.gender
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <div className="grid h-11 w-11 place-items-center rounded-xl bg-white text-slate-400 shadow-sm">
+                      <UserRound className="h-5 w-5" />
+                    </div>
+
+                    <div>
+                      <div className="text-sm font-semibold text-slate-700">
+                        No student selected
+                      </div>
+
+                      <div className="mt-1 text-xs text-slate-500">
+                        Select a student from the list first.
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {!selectedStudent?.gender &&
+                selectedStudent && (
+                  <div className="mt-4 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+
+                    <div className="text-xs leading-5">
+                      <div className="font-bold">
+                        Gender required
+                      </div>
+
+                      <div className="mt-1">
+                        This student must have a recorded gender
+                        before accommodation can be assigned.
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+              {selectedStudent &&
+                selectedStudent.gender &&
+                !selectedStudent.activated && (
+                  <div className="mt-4 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+
+                    <div className="text-xs leading-5">
+                      <div className="font-bold">
+                        Activation required
+                      </div>
+
+                      <div className="mt-1">
+                        This student must complete account activation
+                        before accommodation can be assigned.
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+              {/* Block */}
+              <label className="mt-6 block text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
+                Accommodation block
+              </label>
+
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {BLOCKS.map((item) => {
+                  const active = block === item.code;
 
                   return (
                     <button
-                      key={allocation.allocation_id}
+                      key={item.code}
                       type="button"
-                      onClick={() =>
-                        selectAllocation(allocation)
+                      disabled={
+                        !selectedStudent?.gender ||
+                        !selectedStudent?.activated ||
+                        loadingBeds
                       }
-                      disabled={transferring}
+                      onClick={() =>
+                        loadBeds(
+                          item.code,
+                          selectedStudent?.gender ===
+                            "male" ||
+                            selectedStudent?.gender ===
+                              "female"
+                            ? selectedStudent.gender
+                            : null
+                        )
+                      }
                       className={[
-                        "group block w-full border-b border-slate-200 p-4 text-left transition last:border-b-0",
-                        isSelected
-                          ? "bg-[#173f35] text-white"
-                          : "bg-white hover:bg-slate-50",
-                        transferring
-                          ? "cursor-not-allowed opacity-60"
-                          : "",
+                        "rounded-xl border px-4 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-45",
+                        active
+                          ? "border-[#173f35] bg-[#173f35] text-white shadow-md"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-[#173f35]/40 hover:bg-slate-50",
                       ].join(" ")}
                     >
-                      <div className="flex items-start gap-3">
-                        <div
-                          className={[
-                            "grid h-10 w-10 shrink-0 place-items-center rounded-xl",
-                            isSelected
-                              ? "bg-white/10"
-                              : "bg-[#f7f8fc]",
-                          ].join(" ")}
-                        >
-                          <UserRound
-                            className={[
-                              "h-5 w-5",
-                              isSelected
-                                ? "text-[#d9bd6c]"
-                                : "text-[#173f35]",
-                            ].join(" ")}
-                          />
-                        </div>
+                      <div className="text-sm font-bold">
+                        {item.name}
+                      </div>
 
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-3">
-                            <p className="truncate text-sm font-black">
-                              {allocation.student_name}
-                            </p>
-
-                            <ChevronRight
-                              className={[
-                                "h-4 w-4 shrink-0 transition",
-                                isSelected
-                                  ? "text-white/50"
-                                  : "text-slate-300 group-hover:translate-x-0.5 group-hover:text-[#173f35]",
-                              ].join(" ")}
-                            />
-                          </div>
-
-                          <p
-                            className={[
-                              "mt-1 text-xs",
-                              isSelected
-                                ? "text-white/50"
-                                : "text-slate-400",
-                            ].join(" ")}
-                          >
-                            {allocation.student_number}
-                          </p>
-
-                          <div
-                            className={[
-                              "mt-3 inline-flex items-center gap-2 rounded-full px-2.5 py-1.5 text-[11px] font-bold",
-                              isSelected
-                                ? "bg-white/10 text-white/80"
-                                : "bg-slate-100 text-slate-600",
-                            ].join(" ")}
-                          >
-                            <MapPin className="h-3 w-3" />
-
-                            {allocation.block_code}-
-                            {allocation.room_number}
-
-                            <span className="opacity-40">
-                              •
-                            </span>
-
-                            Bed {allocation.bed_number}
-                          </div>
-                        </div>
+                      <div
+                        className={[
+                          "mt-1 text-[10px] uppercase tracking-wider",
+                          active
+                            ? "text-white/60"
+                            : "text-slate-400",
+                        ].join(" ")}
+                      >
+                        {item.code}
                       </div>
                     </button>
                   );
-                })
-              )}
-            </div>
-          </div>
-
-          {/* Transfer controls */}
-          <div>
-            <div className="mb-4">
-              <p className="text-[10px] font-black uppercase tracking-[0.17em] text-slate-400">
-                Step 2
-              </p>
-
-              <h4 className="mt-1 text-lg font-black text-slate-950">
-                Choose destination
-              </h4>
-            </div>
-
-            {/* Selected student */}
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
-              <div className="flex items-center gap-3">
-                <div className="grid h-10 w-10 place-items-center rounded-xl bg-white">
-                  <UserRound className="h-5 w-5 text-[#173f35]" />
-                </div>
-
-                <div>
-                  <p className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-400">
-                    Selected student
-                  </p>
-
-                  {selected ? (
-                    <p className="mt-1 text-sm font-black text-slate-950">
-                      {selected.student_name}
-                    </p>
-                  ) : (
-                    <p className="mt-1 text-sm font-bold text-slate-400">
-                      No allocation selected
-                    </p>
-                  )}
-                </div>
+                })}
               </div>
 
-              {selected && (
-                <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl bg-white p-3">
-                    <p className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-400">
-                      Student ID
-                    </p>
+              {/* Beds */}
+              <label className="mt-6 block text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
+                Available bed
+              </label>
 
-                    <p className="mt-1 text-xs font-bold text-slate-700">
-                      {selected.student_number}
-                    </p>
-                  </div>
-
-                  <div className="rounded-xl bg-white p-3">
-                    <p className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-400">
-                      Gender
-                    </p>
-
-                    <p className="mt-1 text-xs font-bold capitalize text-slate-700">
-                      {selected.gender ?? "Unknown"}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {selected && (
-                <div className="mt-3 flex items-center gap-3 rounded-xl bg-[#173f35] p-3 text-white">
-                  <div className="grid h-9 w-9 place-items-center rounded-lg bg-white/10">
-                    <BedDouble className="h-4 w-4 text-[#d9bd6c]" />
-                  </div>
-
-                  <div className="min-w-0">
-                    <p className="text-[9px] font-black uppercase tracking-[0.14em] text-white/45">
-                      Current location
-                    </p>
-
-                    <p className="mt-1 text-xs font-bold">
-                      {selected.block_code}-
-                      {selected.room_number} · Bed{" "}
-                      {selected.bed_number}
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* New block */}
-            <label className="mt-5 block text-xs font-black uppercase tracking-[0.13em] text-slate-500">
-              New block
-            </label>
-
-            <div className="relative mt-2">
-              <select
-                value={block}
-                disabled={
-                  !selected ||
-                  !selected.gender ||
-                  loadingBeds ||
-                  transferring
-                }
-                onChange={(event) =>
-                  loadBeds(
-                    event.target.value,
-                    selected?.gender ?? null
-                  )
-                }
-                className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-4 py-3.5 pr-11 text-sm font-semibold text-slate-700 outline-none transition focus:border-[#173f35] focus:ring-4 focus:ring-[#173f35]/10 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-              >
-                <option value="">Select destination block</option>
-
-                {BLOCKS.map((item) => (
-                  <option
-                    key={item.code}
-                    value={item.code}
-                  >
-                    {item.name}
+              <div className="mt-2">
+                <select
+                  value={selectedBed}
+                  disabled={
+                    !block ||
+                    loadingBeds ||
+                    beds.length === 0
+                  }
+                  onChange={(event) =>
+                    setSelectedBed(event.target.value)
+                  }
+                  className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 text-sm outline-none transition focus:border-[#173f35] focus:bg-white focus:ring-4 focus:ring-[#173f35]/10 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <option value="">
+                    {loadingBeds
+                      ? "Loading compatible beds..."
+                      : beds.length === 0
+                      ? "No available beds"
+                      : "Select a bed"}
                   </option>
-                ))}
-              </select>
 
-              <ChevronRight className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 rotate-90 text-slate-400" />
-            </div>
-
-            {/* New bed */}
-            <label className="mt-5 block text-xs font-black uppercase tracking-[0.13em] text-slate-500">
-              New bed
-            </label>
-
-            <div className="relative mt-2">
-              <select
-                value={selectedBed}
-                disabled={
-                  !block ||
-                  loadingBeds ||
-                  beds.length === 0 ||
-                  transferring
-                }
-                onChange={(event) =>
-                  setSelectedBed(event.target.value)
-                }
-                className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-4 py-3.5 pr-11 text-sm font-semibold text-slate-700 outline-none transition focus:border-[#173f35] focus:ring-4 focus:ring-[#173f35]/10 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-              >
-                <option value="">
-                  {loadingBeds
-                    ? "Loading compatible beds..."
-                    : beds.length === 0
-                    ? block
-                      ? "No compatible beds available"
-                      : "Select a block first"
-                    : "Select destination bed"}
-                </option>
-
-                {beds.map((bed) => (
-                  <option
-                    key={bed.bed_id}
-                    value={bed.bed_id}
-                  >
-                    {bed.block_code}-{bed.room_number} · Bed{" "}
-                    {bed.bed_number}
-                    {bed.room_gender_rule !== "any"
-                      ? ` · ${bed.room_gender_rule}`
-                      : ""}
-                  </option>
-                ))}
-              </select>
-
-              <ChevronRight className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 rotate-90 text-slate-400" />
-            </div>
-
-            {/* Destination preview */}
-            {selectedNewBed && (
-              <div className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
-                <div className="flex items-center gap-3">
-                  <div className="grid h-10 w-10 place-items-center rounded-xl bg-white">
-                    <BedDouble className="h-5 w-5 text-emerald-700" />
-                  </div>
-
-                  <div>
-                    <p className="text-[9px] font-black uppercase tracking-[0.14em] text-emerald-600">
-                      New location
-                    </p>
-
-                    <p className="mt-1 text-sm font-black text-emerald-950">
-                      {selectedNewBed.block_code}-
-                      {selectedNewBed.room_number} · Bed{" "}
-                      {selectedNewBed.bed_number}
-                    </p>
-
-                    <p className="mt-1 text-xs text-emerald-700">
-                      {floorFromRoom(
-                        selectedNewBed.room_number
+                  {beds.map((bed) => (
+                    <option
+                      key={bed.bed_id}
+                      value={bed.bed_id}
+                    >
+                      {bed.block_code}-{bed.room_number} · Bed{" "}
+                      {bed.bed_number} ·{" "}
+                      {genderRuleLabel(
+                        bed.room_gender_rule
                       )}
-                    </p>
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Selected bed preview */}
+              {selectedBedDetails && (
+                <div className="mt-4 rounded-2xl border border-[#c8a951]/30 bg-[#f8f2df]/50 p-4">
+                  <div className="flex items-center gap-3">
+                    <div className="grid h-10 w-10 place-items-center rounded-xl bg-white text-[#173f35] shadow-sm">
+                      <BedDouble className="h-5 w-5" />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-slate-900">
+                        {selectedBedDetails.block_name} · Room{" "}
+                        {selectedBedDetails.room_number}
+                      </div>
+
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                        <span>
+                          Bed {selectedBedDetails.bed_number}
+                        </span>
+
+                        <span>•</span>
+
+                        <span>
+                          {floorFromRoom(
+                            selectedBedDetails.room_number
+                          )}
+                        </span>
+
+                        <span>•</span>
+
+                        <span>
+                          {genderRuleLabel(
+                            selectedBedDetails.room_gender_rule
+                          )}
+                        </span>
+                      </div>
+                    </div>
+
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
                   </div>
                 </div>
-              </div>
-            )}
-
-            {/* Messages */}
-            {message && (
-              <div className="mt-4 flex items-start gap-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-
-                <p className="text-xs font-semibold leading-5 text-emerald-800">
-                  {message}
-                </p>
-              </div>
-            )}
-
-            {error && (
-              <div className="mt-4 flex items-start gap-3 rounded-2xl border border-red-100 bg-red-50 p-4">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-
-                <p className="text-xs font-semibold leading-5 text-red-800">
-                  {error}
-                </p>
-              </div>
-            )}
-
-            {/* Transfer button */}
-            <button
-              type="button"
-              disabled={
-                transferring ||
-                !selected ||
-                !selectedBed
-              }
-              onClick={openTransferConfirmation}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#173f35] px-5 py-3.5 text-sm font-black text-white shadow-lg shadow-[#173f35]/15 transition hover:bg-[#102e27] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {transferring ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Transferring...
-                </>
-              ) : (
-                <>
-                  Review transfer
-                  <ArrowRight className="h-4 w-4" />
-                </>
               )}
-            </button>
-
-            <div className="mt-4 flex items-start gap-3 rounded-2xl bg-slate-50 p-4">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#173f35]" />
-
-              <p className="text-[11px] leading-5 text-slate-500">
-                The server will verify the student, current
-                allocation, destination bed availability, room
-                status, and gender compatibility before the
-                transfer is committed.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Confirmation modal */}
-      {confirming && selected && selectedNewBed && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="transfer-confirmation-title"
-        >
-          <div className="w-full max-w-lg overflow-hidden rounded-[2rem] border border-white/70 bg-white shadow-[0_30px_100px_rgba(15,23,42,0.28)]">
-            {/* Modal header */}
-            <div className="relative overflow-hidden bg-[#173f35] px-6 py-7 text-white sm:px-8">
-              <div className="absolute -right-14 -top-16 h-44 w-44 rounded-full bg-[#c8a951]/10" />
-
-              <div className="absolute -bottom-20 left-1/3 h-36 w-36 rounded-full bg-white/5" />
 
               <button
                 type="button"
-                onClick={() => setConfirming(false)}
-                disabled={transferring}
-                aria-label="Close transfer confirmation"
-                className="absolute right-5 top-5 grid h-9 w-9 place-items-center rounded-xl bg-white/10 text-white/70 transition hover:bg-white/15 hover:text-white disabled:opacity-50"
+                disabled={
+                  processing ||
+                  !selectedStudent ||
+                  !selectedStudent.gender ||
+                  !selectedStudent.activated ||
+                  !selectedBed
+                }
+                onClick={requestAllocation}
+                className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#173f35] px-5 text-sm font-bold text-white shadow-[0_8px_20px_rgba(23,63,53,0.18)] transition hover:bg-[#12352d] disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <X className="h-4 w-4" />
+                <BedDouble className="h-4 w-4" />
+                Review allocation
+                <ChevronRight className="h-4 w-4" />
               </button>
 
-              <div className="relative">
-                <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white/10">
-                  <ShieldCheck className="h-6 w-6 text-[#d9bd6c]" />
+              <div className="mt-4 flex items-start gap-2 text-[11px] leading-5 text-slate-400">
+                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+
+                <span>
+                  Gender restrictions, room status, bed status,
+                  reservations and duplicate allocations are enforced
+                  by the database.
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Active allocations */}
+        <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_12px_40px_rgba(16,24,40,0.05)]">
+          <div className="flex flex-col gap-4 border-b border-slate-200/80 px-6 py-6 sm:flex-row sm:items-center sm:justify-between lg:px-8">
+            <div>
+              <div className="flex items-center gap-2">
+                <div className="grid h-9 w-9 place-items-center rounded-xl bg-slate-100 text-slate-700">
+                  <MapPin className="h-4 w-4" />
                 </div>
 
-                <p className="mt-6 text-[10px] font-black uppercase tracking-[0.2em] text-white/45">
-                  Final confirmation
-                </p>
+                <div>
+                  <h3 className="font-bold text-slate-900">
+                    Active allocations
+                  </h3>
 
-                <h3
-                  id="transfer-confirmation-title"
-                  className="mt-2 pr-8 text-2xl font-black tracking-tight"
-                >
-                  Confirm transfer
-                </h3>
-
-                <p className="mt-2 text-sm leading-6 text-white/60">
-                  Review the current and destination
-                  locations before committing the transfer.
-                </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Current student-to-bed assignments
+                  </p>
+                </div>
               </div>
             </div>
 
-            {/* Transfer comparison */}
-            <div className="p-6 sm:p-8">
-              <div className="mb-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                <div className="flex items-center gap-3">
-                  <div className="grid h-10 w-10 place-items-center rounded-xl bg-white">
-                    <UserRound className="h-5 w-5 text-[#173f35]" />
-                  </div>
+            <div className="inline-flex w-fit items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              {initialAllocations.length} active
+            </div>
+          </div>
 
-                  <div>
-                    <p className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-400">
-                      Student
-                    </p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1000px] text-left text-sm">
+              <thead className="border-b border-slate-100 bg-slate-50/80 text-[10px] uppercase tracking-[0.14em] text-slate-500">
+                <tr>
+                  <th className="px-6 py-4 font-bold">
+                    Student
+                  </th>
 
-                    <p className="mt-1 text-sm font-black text-slate-950">
-                      {selected.student_name}
-                    </p>
+                  <th className="px-6 py-4 font-bold">
+                    Gender
+                  </th>
 
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      {selected.student_number}
-                    </p>
-                  </div>
-                </div>
-              </div>
+                  <th className="px-6 py-4 font-bold">
+                    Location
+                  </th>
 
-              <div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
-                <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <p className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-400">
-                    Current
-                  </p>
+                  <th className="px-6 py-4 font-bold">
+                    Bed
+                  </th>
 
-                  <p className="mt-2 text-sm font-black text-slate-950">
-                    {selected.block_code}-
-                    {selected.room_number}
-                  </p>
+                  <th className="px-6 py-4 font-bold">
+                    Allocated
+                  </th>
 
-                  <p className="mt-1 text-xs font-semibold text-slate-500">
-                    Bed {selected.bed_number}
-                  </p>
-                </div>
+                  <th className="px-6 py-4 text-right font-bold">
+                    Action
+                  </th>
+                </tr>
+              </thead>
 
-                <div className="mx-auto grid h-9 w-9 place-items-center rounded-full bg-[#f8f2df]">
-                  <ArrowRight className="h-4 w-4 text-[#8d711d]" />
-                </div>
+              <tbody className="divide-y divide-slate-100">
+                {initialAllocations.map((allocation) => (
+                  <tr
+                    key={allocation.allocation_id}
+                    className="group transition hover:bg-slate-50/70"
+                  >
+                    <td className="px-6 py-5">
+                      <div className="flex items-center gap-3">
+                        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#173f35]/10 text-xs font-bold text-[#173f35]">
+                          {initials(
+                            allocation.student_name
+                          )}
+                        </div>
 
-                <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
-                  <p className="text-[9px] font-black uppercase tracking-[0.14em] text-emerald-600">
-                    Destination
-                  </p>
+                        <div className="min-w-0">
+                          <div className="truncate font-bold text-slate-900">
+                            {allocation.student_name}
+                          </div>
 
-                  <p className="mt-2 text-sm font-black text-emerald-950">
-                    {selectedNewBed.block_code}-
-                    {selectedNewBed.room_number}
-                  </p>
+                          <div className="mt-1 text-xs text-slate-500">
+                            {allocation.student_number}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
 
-                  <p className="mt-1 text-xs font-semibold text-emerald-700">
-                    Bed {selectedNewBed.bed_number}
-                  </p>
-                </div>
-              </div>
+                    <td className="px-6 py-5">
+                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold capitalize text-slate-600">
+                        {allocation.gender ?? "Unknown"}
+                      </span>
+                    </td>
 
-              <div className="mt-5 flex items-start gap-3 rounded-2xl border border-amber-100 bg-[#f8f2df]/50 p-4">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#8d711d]" />
+                    <td className="px-6 py-5">
+                      <div className="font-semibold text-slate-800">
+                        {allocation.block_name}
+                      </div>
 
-                <p className="text-xs leading-5 text-slate-600">
-                  The student's current bed will be released
-                  and the destination bed will become occupied
-                  if the transfer succeeds.
-                </p>
-              </div>
+                      <div className="mt-1 text-xs text-slate-500">
+                        Room {allocation.room_number}
+                      </div>
+                    </td>
 
-              <div className="mt-7 grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setConfirming(false)}
-                  disabled={transferring}
-                  className="rounded-xl border border-slate-200 px-4 py-3.5 text-sm font-bold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    <td className="px-6 py-5">
+                      <div className="inline-flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2">
+                        <BedDouble className="h-3.5 w-3.5 text-slate-500" />
+
+                        <span className="font-bold text-slate-700">
+                          Bed {allocation.bed_number}
+                        </span>
+                      </div>
+                    </td>
+
+                    <td className="px-6 py-5 text-xs text-slate-500">
+                      {formatDate(
+                        allocation.allocated_at
+                      )}
+                    </td>
+
+                    <td className="px-6 py-5 text-right">
+                      <button
+                        type="button"
+                        disabled={processing}
+                        onClick={() =>
+                          requestCancellation(
+                            allocation.allocation_id,
+                            allocation.student_id,
+                            allocation.student_name
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Cancel
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+
+                {initialAllocations.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="px-6 py-16 text-center"
+                    >
+                      <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-slate-100">
+                        <BedDouble className="h-5 w-5 text-slate-400" />
+                      </div>
+
+                      <div className="mt-4 text-sm font-bold text-slate-700">
+                        No active allocations
+                      </div>
+
+                      <p className="mt-1 text-xs text-slate-500">
+                        Student accommodation assignments will
+                        appear here.
+                      </p>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      {/* Confirmation modal */}
+      {confirmation && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md overflow-hidden rounded-3xl border border-white/60 bg-white shadow-[0_30px_80px_rgba(15,23,42,0.25)]"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
+              <div className="flex items-center gap-3">
+                <div
+                  className={[
+                    "grid h-10 w-10 place-items-center rounded-xl",
+                    confirmation.type === "allocate"
+                      ? "bg-[#f8f2df] text-[#173f35]"
+                      : "bg-red-50 text-red-600",
+                  ].join(" ")}
                 >
-                  Go back
-                </button>
-
-                <button
-                  type="button"
-                  onClick={transfer}
-                  disabled={transferring}
-                  className="flex items-center justify-center gap-2 rounded-xl bg-[#173f35] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#173f35]/15 transition hover:bg-[#102e27] disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {transferring ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Transferring...
-                    </>
+                  {confirmation.type === "allocate" ? (
+                    <BedDouble className="h-5 w-5" />
                   ) : (
-                    <>
-                      Confirm transfer
-                      <Check className="h-4 w-4" />
-                    </>
+                    <AlertTriangle className="h-5 w-5" />
                   )}
-                </button>
+                </div>
+
+                <div>
+                  <h3 className="font-bold text-slate-900">
+                    {confirmation.type === "allocate"
+                      ? "Confirm allocation"
+                      : "Cancel allocation"}
+                  </h3>
+
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {confirmation.type === "allocate"
+                      ? "Review the assignment before committing."
+                      : "This will release the assigned bed."}
+                  </p>
+                </div>
               </div>
+
+              <button
+                type="button"
+                disabled={processing}
+                onClick={closeConfirmation}
+                className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6">
+              {confirmation.type === "allocate" ? (
+                <div className="space-y-4">
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                      Student
+                    </div>
+
+                    <div className="mt-2 flex items-center gap-3">
+                      <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#173f35] text-xs font-bold text-white">
+                        {initials(
+                          confirmation.student.student_name
+                        )}
+                      </div>
+
+                      <div>
+                        <div className="text-sm font-bold text-slate-900">
+                          {confirmation.student.student_name}
+                        </div>
+
+                        <div className="mt-1 text-xs text-slate-500">
+                          {confirmation.student.student_id} ·{" "}
+                          {genderLabel(
+                            confirmation.student.gender
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-center text-slate-300">
+                    <ChevronRight className="h-5 w-5" />
+                  </div>
+
+                  <div className="rounded-2xl border border-[#c8a951]/30 bg-[#f8f2df]/50 p-4">
+                    <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                      Accommodation
+                    </div>
+
+                    <div className="mt-2">
+                      <div className="text-base font-bold text-slate-900">
+                        {confirmation.bed.block_name} · Room{" "}
+                        {confirmation.bed.room_number}
+                      </div>
+
+                      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-slate-500">
+                        <span>
+                          Bed {confirmation.bed.bed_number}
+                        </span>
+
+                        <span>•</span>
+
+                        <span>
+                          {floorFromRoom(
+                            confirmation.bed.room_number
+                          )}
+                        </span>
+
+                        <span>•</span>
+
+                        <span>
+                          {genderRuleLabel(
+                            confirmation.bed.room_gender_rule
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2 rounded-xl bg-emerald-50 p-3 text-xs leading-5 text-emerald-700">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+
+                    <span>
+                      The database will perform the final
+                      availability, gender, reservation and
+                      duplicate-allocation checks.
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="rounded-2xl border border-red-200 bg-red-50 p-4">
+                    <div className="text-sm font-bold text-red-900">
+                      Release this allocation?
+                    </div>
+
+                    <p className="mt-2 text-sm leading-6 text-red-700">
+                      The allocation for{" "}
+                      <span className="font-bold">
+                        {confirmation.studentName}
+                      </span>{" "}
+                      will be cancelled and the associated bed will
+                      be released.
+                    </p>
+                  </div>
+
+                  <div className="flex gap-2 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+
+                    This action changes the accommodation record
+                    and is recorded in the audit trail.
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-3 border-t border-slate-100 bg-slate-50/70 px-6 py-5">
+              <button
+                type="button"
+                disabled={processing}
+                onClick={closeConfirmation}
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
+              >
+                Go back
+              </button>
+
+              <button
+                type="button"
+                disabled={processing}
+                onClick={
+                  confirmation.type === "allocate"
+                    ? allocate
+                    : cancelAllocation
+                }
+                className={[
+                  "flex-1 rounded-xl px-4 py-3 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-50",
+                  confirmation.type === "allocate"
+                    ? "bg-[#173f35] hover:bg-[#12352d]"
+                    : "bg-red-600 hover:bg-red-700",
+                ].join(" ")}
+              >
+                {processing ? (
+                  <span className="flex items-center justify-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Processing
+                  </span>
+                ) : confirmation.type === "allocate" ? (
+                  <span className="flex items-center justify-center gap-2">
+                    <Check className="h-4 w-4" />
+                    Confirm allocation
+                  </span>
+                ) : (
+                  "Cancel allocation"
+                )}
+              </button>
             </div>
           </div>
         </div>

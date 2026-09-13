@@ -324,11 +324,11 @@ export default function AllocationSelector({
       const supabase = createClient();
 
       const { data, error: rpcError } =
-        await supabase.rpc("allocate_bed", {
-          p_student_id: studentId,
-          p_bed_id: selectedBed.bed_id,
-          p_notes: null,
-        });
+  await supabase.rpc("allocate_student_bed", {
+    p_student_id: studentId,
+    p_bed_id: selectedBed.bed_id,
+    p_notes: null,
+  });
 
       if (rpcError) {
         setError(

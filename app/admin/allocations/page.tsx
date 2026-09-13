@@ -225,7 +225,10 @@ export default async function AdminAllocationsPage() {
         </div>
 
         <div className="p-6">
-          <TransferAllocation allocations={activeAllocations} />
+          <AllocationControlPanel
+  initialAllocations={allocationRows}
+  initialUnallocated={unallocatedRows}
+/>
         </div>
       </section>
     </div>

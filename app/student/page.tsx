@@ -30,7 +30,7 @@ export default async function StudentPage() {
   const { data: student, error } = await supabase
     .from("students")
     .select(
-      "student_id, student_name, level, programme, gender, is_active",
+      "id, student_id, student_name, level, programme, gender, is_active"
     )
     .eq("user_id", user.id)
     .maybeSingle();
@@ -285,7 +285,7 @@ export default async function StudentPage() {
               "relative overflow-hidden rounded-[2rem] p-7 shadow-[0_18px_50px_rgba(16,24,40,0.08)] sm:p-9",
               currentAllocation
                 ? "bg-[#173f35]"
-                : "bg-white border border-slate-200",
+                : "border border-slate-200 bg-white",
             ].join(" ")}
           >
             {currentAllocation && (
@@ -398,7 +398,7 @@ export default async function StudentPage() {
                     </Link>
 
                     <CancelAllocationButton
-                      allocationId={currentAllocation.allocation_id}
+                      studentId={student.id}
                     />
                   </div>
                 </div>

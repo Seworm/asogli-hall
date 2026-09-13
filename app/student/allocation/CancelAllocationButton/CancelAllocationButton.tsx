@@ -12,11 +12,11 @@ import {
 import { createClient } from "@/lib/supabase/client";
 
 type Props = {
-  allocationId: string;
+  studentId: string;
 };
 
 export default function CancelAllocationButton({
-  allocationId,
+  studentId,
 }: Props) {
   const router = useRouter();
 
@@ -37,8 +37,8 @@ export default function CancelAllocationButton({
   }
 
   async function cancelAllocation() {
-    if (!allocationId) {
-      setError("This allocation could not be identified.");
+    if (!studentId) {
+      setError("Your student account could not be identified.");
       return;
     }
 
@@ -49,9 +49,9 @@ export default function CancelAllocationButton({
       const supabase = createClient();
 
       const { error: rpcError } = await supabase.rpc(
-        "cancel_allocation",
+        "cancel_student_allocation",
         {
-          p_allocation_id: allocationId,
+          p_student_id: studentId,
           p_reason: "Student requested cancellation",
         }
       );
