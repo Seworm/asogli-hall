@@ -15,6 +15,7 @@ import {
   ScrollText,
   ShieldCheck,
   Users,
+  UserCog,
   X,
 } from "lucide-react";
 
@@ -79,6 +80,15 @@ const reportingNavigation: NavItem[] = [
     label: "Audit Log",
     description: "System activity",
     icon: ScrollText,
+  },
+];
+
+const administrationNavigation: NavItem[] = [
+  {
+    href: "/admin/administrators",
+    label: "Administrators",
+    description: "Manage system access",
+    icon: UserCog,
   },
 ];
 
@@ -437,6 +447,15 @@ export default function AdminSidebar({
           pathname={pathname}
           onNavigate={closeMobile}
         />
+        {role === "super_admin" && (
+  <NavigationGroup
+    title="Administration"
+    items={administrationNavigation}
+    collapsed={collapsed}
+    pathname={pathname}
+    onNavigate={closeMobile}
+  />
+)}
       </div>
 
       {/* User */}
