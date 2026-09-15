@@ -170,7 +170,11 @@ export default function AdminManagementPanel({ admins }: Props) {
 
           <button
             type="button"
-            onClick={() => setShowAdd(true)}
+            onClick={() => {
+              setError(null);
+              setMessage(null);
+              setShowAdd(true);
+            }}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#173f35] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#123329]"
           >
             <UserPlus size={17} />
@@ -255,39 +259,14 @@ export default function AdminManagementPanel({ admins }: Props) {
       </section>
 
       {showAdd && (
-        <Modal onClose={() => setShowAdd(false)}>
-          <div className="space-y-5">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#667085]">
-                Administrator onboarding
-              </p>
-
-              <h3 className="mt-1 text-xl font-bold text-[#111827]">
-                Add administrator
-              </h3>
-            </div>
-
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-800">
-              <strong>Important:</strong> this module manages the role and
-              status of an existing Supabase-authenticated profile. It does
-              not create authentication credentials.
-            </div>
-
-            <p className="text-sm leading-6 text-[#667085]">
-              The next step is to connect administrator creation to your
-              approved user-provisioning workflow. We should not create
-              arbitrary Auth users from the browser.
-            </p>
-
-            <button
-              type="button"
-              onClick={() => setShowAdd(false)}
-              className="w-full rounded-xl bg-[#173f35] px-4 py-3 text-sm font-semibold text-white"
-            >
-              Close
-            </button>
-          </div>
-        </Modal>
+        <AddAdministratorModal
+          onClose={() => setShowAdd(false)}
+          onCreated={() => {
+            setShowAdd(false);
+            setMessage("Administrator invitation sent successfully.");
+            router.refresh();
+          }}
+        />
       )}
 
       {selectedAdmin && (
@@ -378,6 +357,139 @@ export default function AdminManagementPanel({ admins }: Props) {
         </Modal>
       )}
     </>
+  );
+}
+
+function AddAdministratorModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/admin/administrators", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          email: email.trim(),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to create administrator."
+        );
+      }
+
+      onCreated();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to create administrator."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal onClose={saving ? () => undefined : onClose}>
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#087443]">
+            Administrator onboarding
+          </p>
+
+          <h2 className="mt-2 text-2xl font-semibold text-[#111827]">
+            Add administrator
+          </h2>
+
+          <p className="mt-2 text-sm leading-6 text-[#667085]">
+            Create an administrator account and send an invitation
+            email.
+          </p>
+        </div>
+
+        <div className="space-y-4">
+          <label className="block">
+            <span className="mb-2 block text-sm font-medium text-[#344054]">
+              Full name
+            </span>
+
+            <input
+              type="text"
+              value={fullName}
+              onChange={(event) => setFullName(event.target.value)}
+              placeholder="e.g. Ama Mensah"
+              required
+              disabled={saving}
+              className="w-full rounded-xl border border-[#d0d5dd] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#173f35] focus:ring-2 focus:ring-[#173f35]/10 disabled:bg-[#f2f4f7]"
+            />
+          </label>
+
+          <label className="block">
+            <span className="mb-2 block text-sm font-medium text-[#344054]">
+              Email address
+            </span>
+
+            <input
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="administrator@example.com"
+              required
+              disabled={saving}
+              className="w-full rounded-xl border border-[#d0d5dd] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#173f35] focus:ring-2 focus:ring-[#173f35]/10 disabled:bg-[#f2f4f7]"
+            />
+          </label>
+        </div>
+
+        {error && (
+          <div className="rounded-xl border border-[#fecdca] bg-[#fef3f2] px-4 py-3 text-sm text-[#b42318]">
+            {error}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-3 border-t border-[#eaecf0] pt-5">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="rounded-xl border border-[#d0d5dd] px-4 py-2.5 text-sm font-medium text-[#344054] transition hover:bg-[#f9fafb] disabled:opacity-50"
+          >
+            Cancel
+          </button>
+
+          <button
+            type="submit"
+            disabled={saving || !fullName.trim() || !email.trim()}
+            className="rounded-xl bg-[#173f35] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#12332b] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {saving ? "Sending invitation..." : "Send invitation"}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
