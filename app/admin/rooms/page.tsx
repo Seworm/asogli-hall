@@ -29,6 +29,7 @@ type RoomControl = {
   id: string;
   room_code: string;
   status: RoomStatus;
+  gender_rule: "any" | "male_only" | "female_only";
 };
 
 type BedControl = {
@@ -342,12 +343,13 @@ export default async function AdminRoomsPage() {
   });
 
   const controlRooms: RoomControl[] = inventory.map(
-    (room) => ({
-      id: room.id,
-      room_code: room.room_code,
-      status: room.status,
-    })
-  );
+  (room) => ({
+    id: room.id,
+    room_code: room.room_code,
+    status: room.status,
+    gender_rule: room.gender_rule,
+  })
+);
 
   const controlBeds: BedControl[] = beds.map((bed) => ({
     id: bed.id,
