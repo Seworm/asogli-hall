@@ -760,14 +760,9 @@ export default async function AdminRoomsPage() {
 
         {inventory.length > 0 ? (
           <RoomInventory
-            inventory={inventory}
-            beds={inventoryBeds}
-            genderLabel={genderLabel}
-            statusLabel={statusLabel}
-            statusClasses={statusClasses}
-            floorLabel={floorLabel}
-            occupancyPercent={occupancyPercent}
-          />
+  inventory={inventory}
+  beds={inventoryBeds}
+/>
         ) : (
           <div className="px-6 py-16 text-center">
             <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-400">

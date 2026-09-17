@@ -41,22 +41,72 @@ type Bed = {
   room_id: string;
 };
 
+function statusLabel(status: RoomStatus) {
+  switch (status) {
+    case "active":
+      return "Operational";
+    case "reserved":
+      return "Reserved";
+    case "maintenance":
+      return "Maintenance";
+    case "inactive":
+      return "Inactive";
+  }
+}
+
+function statusClasses(status: RoomStatus) {
+  switch (status) {
+    case "active":
+      return "border-emerald-200 bg-emerald-50 text-emerald-700";
+    case "reserved":
+      return "border-amber-200 bg-amber-50 text-amber-700";
+    case "maintenance":
+      return "border-rose-200 bg-rose-50 text-rose-700";
+    case "inactive":
+      return "border-slate-200 bg-slate-100 text-slate-600";
+  }
+}
+
+function genderLabel(rule: RoomGenderRule) {
+  switch (rule) {
+    case "male_only":
+      return "Male only";
+    case "female_only":
+      return "Female only";
+    default:
+      return "No gender restriction";
+  }
+}
+
+function floorLabel(floor: string) {
+  switch (floor) {
+    case "1":
+      return "Ground";
+    case "2":
+      return "First";
+    case "3":
+      return "Second";
+    case "4":
+      return "Third";
+    default:
+      return floor;
+  }
+}
+
+function occupancyPercent(room: Room) {
+  if (!room.capacity) return 0;
+
+  return Math.round(
+    (room.occupied / room.capacity) * 100
+  );
+}
+
 export default function RoomInventory({
   inventory,
   beds,
-  genderLabel,
-  statusLabel,
-  statusClasses,
-  floorLabel,
-  occupancyPercent,
 }: {
   inventory: Room[];
   beds: Bed[];
-  genderLabel: (rule: RoomGenderRule) => string;
-  statusLabel: (status: RoomStatus) => string;
-  statusClasses: (status: RoomStatus) => string;
-  floorLabel: (floor: string) => string;
-  occupancyPercent: (room: Room) => number;
 }) {
   const [selectedRoom, setSelectedRoom] =
     useState<Room | null>(null);
@@ -70,7 +120,6 @@ export default function RoomInventory({
   return (
     <>
       {/* DESKTOP */}
-
       <div className="hidden overflow-x-auto lg:block">
         <table className="w-full min-w-[1000px] text-left text-sm">
           <thead className="border-b border-slate-100 bg-slate-50/80">
@@ -206,7 +255,6 @@ export default function RoomInventory({
       </div>
 
       {/* MOBILE */}
-
       <div className="grid gap-3 p-4 lg:hidden sm:grid-cols-2">
         {inventory.map((room) => {
           const percentage =
