@@ -11,7 +11,9 @@ import {
   Wrench,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+
 import RoomControlPanel from "./RoomControlPanel";
+import RoomInventory from "./RoomInventory";
 
 type RoomStatus =
   | "active"
@@ -25,11 +27,16 @@ type BedStatus =
   | "maintenance"
   | "inactive";
 
+type RoomGenderRule =
+  | "any"
+  | "male_only"
+  | "female_only";
+
 type RoomControl = {
   id: string;
   room_code: string;
   status: RoomStatus;
-  gender_rule: "any" | "male_only" | "female_only";
+  gender_rule: RoomGenderRule;
 };
 
 type BedControl = {
@@ -45,10 +52,17 @@ type RoomInventory = {
   floor: string;
   room_number: string;
   capacity: number;
-  gender_rule: "any" | "male_only" | "female_only";
+  gender_rule: RoomGenderRule;
   status: RoomStatus;
   occupied: number;
   available: number;
+};
+
+type BedInventory = {
+  id: string;
+  bed_code: string;
+  status: BedStatus;
+  room_id: string;
 };
 
 function statusLabel(status: RoomStatus) {
@@ -77,22 +91,23 @@ function statusClasses(status: RoomStatus) {
   }
 }
 
-function genderLabel(
-  rule: RoomInventory["gender_rule"]
-) {
+function genderLabel(rule: RoomGenderRule) {
   switch (rule) {
     case "male_only":
       return "Male only";
     case "female_only":
       return "Female only";
     default:
-      return "Any";
+      return "No gender restriction";
   }
 }
 
 function occupancyPercent(room: RoomInventory) {
   if (!room.capacity) return 0;
-  return Math.round((room.occupied / room.capacity) * 100);
+
+  return Math.round(
+    (room.occupied / room.capacity) * 100
+  );
 }
 
 function floorLabel(floor: string) {
@@ -156,108 +171,6 @@ function StatCard({
           ].join(" ")}
         >
           <Icon className="h-5 w-5" />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function InventoryRoomCard({
-  room,
-}: {
-  room: RoomInventory;
-}) {
-  const percentage = occupancyPercent(room);
-
-  return (
-    <div className="group rounded-2xl border border-slate-200 bg-white p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-lg hover:shadow-slate-200/50">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#173f35] text-white">
-            <DoorOpen className="h-5 w-5" />
-          </div>
-
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-bold tracking-tight text-slate-950">
-                {room.room_code}
-              </h3>
-
-              <span
-                className={[
-                  "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
-                  statusClasses(room.status),
-                ].join(" ")}
-              >
-                {statusLabel(room.status)}
-              </span>
-            </div>
-
-            <p className="mt-1 text-xs text-slate-500">
-              {room.block} · {floorLabel(room.floor)} floor · Room{" "}
-              {room.room_number}
-            </p>
-          </div>
-        </div>
-
-        <div className="text-right">
-          <p className="text-lg font-bold text-slate-950">
-            {room.occupied}/{room.capacity}
-          </p>
-
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-            occupied
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-5">
-        <div className="mb-2 flex items-center justify-between text-xs">
-          <span className="font-medium text-slate-500">
-            Occupancy
-          </span>
-
-          <span className="font-bold text-slate-700">
-            {percentage}%
-          </span>
-        </div>
-
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-          <div
-            className="h-full rounded-full bg-[#173f35] transition-all"
-            style={{
-              width: `${Math.min(percentage, 100)}%`,
-            }}
-          />
-        </div>
-      </div>
-
-      <div className="mt-4 grid grid-cols-3 gap-2">
-        <div className="rounded-xl bg-slate-50 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-            Available
-          </p>
-          <p className="mt-1 font-bold text-emerald-700">
-            {room.available}
-          </p>
-        </div>
-
-        <div className="rounded-xl bg-slate-50 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-            Capacity
-          </p>
-          <p className="mt-1 font-bold text-slate-800">
-            {room.capacity}
-          </p>
-        </div>
-
-        <div className="rounded-xl bg-slate-50 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-            Rule
-          </p>
-          <p className="mt-1 truncate text-xs font-bold text-slate-800">
-            {genderLabel(room.gender_rule)}
-          </p>
         </div>
       </div>
     </div>
@@ -343,19 +256,28 @@ export default async function AdminRoomsPage() {
   });
 
   const controlRooms: RoomControl[] = inventory.map(
-  (room) => ({
-    id: room.id,
-    room_code: room.room_code,
-    status: room.status,
-    gender_rule: room.gender_rule,
-  })
-);
+    (room) => ({
+      id: room.id,
+      room_code: room.room_code,
+      status: room.status,
+      gender_rule: room.gender_rule,
+    })
+  );
 
   const controlBeds: BedControl[] = beds.map((bed) => ({
     id: bed.id,
     bed_code: bed.bed_code,
     status: bed.status,
   }));
+
+  const inventoryBeds: BedInventory[] = beds.map(
+    (bed) => ({
+      id: bed.id,
+      bed_code: bed.bed_code,
+      status: bed.status,
+      room_id: bed.room_id,
+    })
+  );
 
   const totalRooms = inventory.length;
   const totalBeds = beds.length;
@@ -397,42 +319,45 @@ export default async function AdminRoomsPage() {
       ? Math.round((availableBeds / totalBeds) * 100)
       : 0;
 
-  const blockSummary = ["DOME", "AHOE", "HLIHA", "BANKOE"].map(
-    (block) => {
-      const blockRooms = inventory.filter(
-        (room) => room.block === block
-      );
+  const blockSummary = [
+    "DOME",
+    "AHOE",
+    "HLIHA",
+    "BANKOE",
+  ].map((block) => {
+    const blockRooms = inventory.filter(
+      (room) => room.block === block
+    );
 
-      const blockBeds = blockRooms.reduce(
-        (sum, room) => sum + room.capacity,
-        0
-      );
+    const blockBeds = blockRooms.reduce(
+      (sum, room) => sum + room.capacity,
+      0
+    );
 
-      const blockOccupied = blockRooms.reduce(
-        (sum, room) => sum + room.occupied,
-        0
-      );
+    const blockOccupied = blockRooms.reduce(
+      (sum, room) => sum + room.occupied,
+      0
+    );
 
-      const blockAvailable = blockRooms.reduce(
-        (sum, room) => sum + room.available,
-        0
-      );
+    const blockAvailable = blockRooms.reduce(
+      (sum, room) => sum + room.available,
+      0
+    );
 
-      return {
-        block,
-        rooms: blockRooms.length,
-        beds: blockBeds,
-        occupied: blockOccupied,
-        available: blockAvailable,
-        occupancy:
-          blockBeds > 0
-            ? Math.round(
-                (blockOccupied / blockBeds) * 100
-              )
-            : 0,
-      };
-    }
-  );
+    return {
+      block,
+      rooms: blockRooms.length,
+      beds: blockBeds,
+      occupied: blockOccupied,
+      available: blockAvailable,
+      occupancy:
+        blockBeds > 0
+          ? Math.round(
+              (blockOccupied / blockBeds) * 100
+            )
+          : 0,
+    };
+  });
 
   return (
     <div className="space-y-7 pb-10">
@@ -454,21 +379,25 @@ export default async function AdminRoomsPage() {
               stroke="#ffffff"
               strokeWidth="2"
             />
+
             <path
               d="M125 190V110h250v80"
               stroke="#ffffff"
               strokeWidth="2"
             />
+
             <path
               d="M168 190v-50h45v50M287 190v-50h45v50"
               stroke="#c8a951"
               strokeWidth="2"
             />
+
             <path
               d="M45 91 250 8l205 83"
               stroke="#c8a951"
               strokeWidth="2"
             />
+
             <path
               d="M115 110h270M115 136h270M115 162h270"
               stroke="#ffffff"
@@ -555,6 +484,7 @@ export default async function AdminRoomsPage() {
             <div>
               <div className="flex items-center gap-2">
                 <Layers3 className="h-5 w-5 text-[#173f35]" />
+
                 <h2 className="font-bold tracking-tight text-slate-950">
                   Capacity command centre
                 </h2>
@@ -601,6 +531,7 @@ export default async function AdminRoomsPage() {
                 <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
                   Occupied
                 </p>
+
                 <p className="mt-1 text-lg font-bold text-slate-900">
                   {occupiedBeds}
                 </p>
@@ -610,6 +541,7 @@ export default async function AdminRoomsPage() {
                 <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-600">
                   Available
                 </p>
+
                 <p className="mt-1 text-lg font-bold text-emerald-700">
                   {availableBeds}
                 </p>
@@ -619,6 +551,7 @@ export default async function AdminRoomsPage() {
                 <p className="text-[10px] font-bold uppercase tracking-wide text-amber-600">
                   Reserved
                 </p>
+
                 <p className="mt-1 text-lg font-bold text-amber-700">
                   {reservedRooms}
                 </p>
@@ -628,6 +561,7 @@ export default async function AdminRoomsPage() {
                 <p className="text-[10px] font-bold uppercase tracking-wide text-rose-600">
                   Unavailable
                 </p>
+
                 <p className="mt-1 text-lg font-bold text-rose-700">
                   {unavailableBeds}
                 </p>
@@ -646,6 +580,7 @@ export default async function AdminRoomsPage() {
                   <span className="h-2 w-2 rounded-full bg-emerald-500" />
                   Operational
                 </span>
+
                 <span className="font-bold text-slate-900">
                   {activeRooms}
                 </span>
@@ -656,6 +591,7 @@ export default async function AdminRoomsPage() {
                   <span className="h-2 w-2 rounded-full bg-amber-500" />
                   Reserved
                 </span>
+
                 <span className="font-bold text-slate-900">
                   {reservedRooms}
                 </span>
@@ -666,6 +602,7 @@ export default async function AdminRoomsPage() {
                   <span className="h-2 w-2 rounded-full bg-rose-500" />
                   Maintenance
                 </span>
+
                 <span className="font-bold text-slate-900">
                   {maintenanceRooms}
                 </span>
@@ -676,6 +613,7 @@ export default async function AdminRoomsPage() {
                   <span className="h-2 w-2 rounded-full bg-slate-400" />
                   Inactive
                 </span>
+
                 <span className="font-bold text-slate-900">
                   {inactiveRooms}
                 </span>
@@ -754,6 +692,7 @@ export default async function AdminRoomsPage() {
                   <p className="text-[10px] uppercase tracking-wide text-slate-400">
                     Rooms
                   </p>
+
                   <p className="mt-1 font-bold text-slate-900">
                     {block.rooms}
                   </p>
@@ -763,6 +702,7 @@ export default async function AdminRoomsPage() {
                   <p className="text-[10px] uppercase tracking-wide text-slate-400">
                     Occupied
                   </p>
+
                   <p className="mt-1 font-bold text-slate-900">
                     {block.occupied}
                   </p>
@@ -772,6 +712,7 @@ export default async function AdminRoomsPage() {
                   <p className="text-[10px] uppercase tracking-wide text-slate-400">
                     Free
                   </p>
+
                   <p className="mt-1 font-bold text-emerald-700">
                     {block.available}
                   </p>
@@ -789,6 +730,7 @@ export default async function AdminRoomsPage() {
             <div>
               <div className="flex items-center gap-2">
                 <DoorOpen className="h-5 w-5 text-[#173f35]" />
+
                 <h2 className="font-bold tracking-tight text-slate-950">
                   Room inventory
                 </h2>
@@ -796,7 +738,7 @@ export default async function AdminRoomsPage() {
 
               <p className="mt-1 text-xs text-slate-500">
                 Live room-level occupancy, capacity and gender
-                restrictions.
+                restrictions. Click a room to view its details.
               </p>
             </div>
 
@@ -817,149 +759,15 @@ export default async function AdminRoomsPage() {
         </div>
 
         {inventory.length > 0 ? (
-          <>
-            {/* Desktop table */}
-            <div className="hidden overflow-x-auto lg:block">
-              <table className="w-full min-w-[1000px] text-left text-sm">
-                <thead className="border-b border-slate-100 bg-slate-50/80">
-                  <tr>
-                    <th className="px-6 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                      Room
-                    </th>
-
-                    <th className="px-6 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                      Location
-                    </th>
-
-                    <th className="px-6 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                      Gender rule
-                    </th>
-
-                    <th className="px-6 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                      Capacity
-                    </th>
-
-                    <th className="px-6 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                      Occupancy
-                    </th>
-
-                    <th className="px-6 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                      Available
-                    </th>
-
-                    <th className="px-6 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                      Status
-                    </th>
-                  </tr>
-                </thead>
-
-                <tbody className="divide-y divide-slate-100">
-                  {inventory.map((room) => {
-                    const percentage =
-                      occupancyPercent(room);
-
-                    return (
-                      <tr
-                        key={room.id}
-                        className="transition-colors hover:bg-slate-50/70"
-                      >
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#f2f4f7] text-[#173f35]">
-                              <DoorOpen className="h-4 w-4" />
-                            </div>
-
-                            <div>
-                              <p className="font-bold text-slate-900">
-                                {room.room_code}
-                              </p>
-
-                              <p className="text-xs text-slate-400">
-                                Room {room.room_number}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="px-6 py-4">
-                          <p className="font-semibold text-slate-700">
-                            {room.block}
-                          </p>
-
-                          <p className="text-xs text-slate-400">
-                            {floorLabel(room.floor)} floor
-                          </p>
-                        </td>
-
-                        <td className="px-6 py-4">
-                          <span className="inline-flex rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-                            {genderLabel(room.gender_rule)}
-                          </span>
-                        </td>
-
-                        <td className="px-6 py-4 font-semibold text-slate-700">
-                          {room.capacity}
-                        </td>
-
-                        <td className="px-6 py-4">
-                          <div className="w-32">
-                            <div className="mb-1 flex justify-between text-[10px] font-semibold">
-                              <span className="text-slate-400">
-                                {room.occupied}/{room.capacity}
-                              </span>
-
-                              <span className="text-slate-600">
-                                {percentage}%
-                              </span>
-                            </div>
-
-                            <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
-                              <div
-                                className="h-full rounded-full bg-[#173f35]"
-                                style={{
-                                  width: `${Math.min(
-                                    percentage,
-                                    100
-                                  )}%`,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="px-6 py-4">
-                          <span className="font-bold text-emerald-700">
-                            {room.available}
-                          </span>
-                        </td>
-
-                        <td className="px-6 py-4">
-                          <span
-                            className={[
-                              "inline-flex rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide",
-                              statusClasses(room.status),
-                            ].join(" ")}
-                          >
-                            {statusLabel(room.status)}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile/tablet cards */}
-            <div className="grid gap-3 p-4 lg:hidden sm:grid-cols-2">
-              {inventory.map((room) => (
-                <InventoryRoomCard
-                  key={room.id}
-                  room={room}
-                />
-              ))}
-            </div>
-          </>
+          <RoomInventory
+            inventory={inventory}
+            beds={inventoryBeds}
+            genderLabel={genderLabel}
+            statusLabel={statusLabel}
+            statusClasses={statusClasses}
+            floorLabel={floorLabel}
+            occupancyPercent={occupancyPercent}
+          />
         ) : (
           <div className="px-6 py-16 text-center">
             <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-400">
@@ -982,6 +790,7 @@ export default async function AdminRoomsPage() {
         <div className="mb-4">
           <div className="flex items-center gap-2">
             <Wrench className="h-5 w-5 text-[#173f35]" />
+
             <h2 className="text-xl font-bold tracking-tight text-slate-950">
               Operational controls
             </h2>
