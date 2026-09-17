@@ -17,6 +17,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import GenderControl from "./GenderControl";
 import AllocationControlPanel from "./AllocationControlPanel";
+import DeleteStudentButton from "./DeleteStudentButton";
 
 type Student = {
   id: string;
@@ -116,11 +117,16 @@ function StatusBadge({
   tone: "green" | "amber" | "red" | "slate" | "blue";
 }) {
   const styles = {
-    green: "bg-emerald-50 text-emerald-700 ring-emerald-600/10",
-    amber: "bg-amber-50 text-amber-700 ring-amber-600/10",
-    red: "bg-red-50 text-red-700 ring-red-600/10",
-    slate: "bg-slate-100 text-slate-600 ring-slate-500/10",
-    blue: "bg-blue-50 text-blue-700 ring-blue-600/10",
+    green:
+      "bg-emerald-50 text-emerald-700 ring-emerald-600/10",
+    amber:
+      "bg-amber-50 text-amber-700 ring-amber-600/10",
+    red:
+      "bg-red-50 text-red-700 ring-red-600/10",
+    slate:
+      "bg-slate-100 text-slate-600 ring-slate-500/10",
+    blue:
+      "bg-blue-50 text-blue-700 ring-blue-600/10",
   };
 
   return (
@@ -170,10 +176,18 @@ function AllocationStatus({
   }
 
   if (status === "transferred") {
-    return <StatusBadge tone="blue">Transferred</StatusBadge>;
+    return (
+      <StatusBadge tone="blue">
+        Transferred
+      </StatusBadge>
+    );
   }
 
-  return <StatusBadge tone="slate">Cancelled</StatusBadge>;
+  return (
+    <StatusBadge tone="slate">
+      Cancelled
+    </StatusBadge>
+  );
 }
 
 export default async function StudentDetailsPage({
@@ -321,6 +335,8 @@ export default async function StudentDetailsPage({
           <div className="p-6 sm:p-8">
             <div className="flex flex-col gap-7 lg:flex-row lg:items-start lg:justify-between">
 
+              {/* Student identity */}
+
               <div className="flex min-w-0 gap-4">
                 <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-white">
                   <UserRound className="h-6 w-6" />
@@ -350,57 +366,75 @@ export default async function StudentDetailsPage({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="min-w-[110px] rounded-2xl bg-slate-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
-                    Level
-                  </p>
-                  <p className="mt-2 text-lg font-semibold text-slate-950">
-                    {student.level}
-                  </p>
-                </div>
+              {/* Delete action */}
 
-                <div className="min-w-[110px] rounded-2xl bg-slate-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
-                    Gender
-                  </p>
-                  <p className="mt-2 text-lg font-semibold capitalize text-slate-950">
-                    {student.gender ?? "Unset"}
-                  </p>
-                </div>
+              <div className="flex shrink-0 items-center">
+                <DeleteStudentButton
+                  studentId={student.id}
+                  studentName={student.student_name}
+                  hasActiveAllocation={Boolean(
+                    currentAllocation
+                  )}
+                />
+              </div>
 
-                <div className="min-w-[110px] rounded-2xl bg-slate-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
-                    Eligibility
-                  </p>
-                  <p
-                    className={`mt-2 text-lg font-semibold ${
-                      student.eligible
-                        ? "text-emerald-600"
-                        : "text-red-600"
-                    }`}
-                  >
-                    {student.eligible
-                      ? "Eligible"
-                      : "No"}
-                  </p>
-                </div>
+            </div>
 
-                <div className="min-w-[110px] rounded-2xl bg-slate-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
-                    Accommodation
-                  </p>
-                  <p className="mt-2 text-lg font-semibold text-slate-950">
-                    {currentAllocation
-                      ? "Allocated"
-                      : "Unallocated"}
-                  </p>
-                </div>
+            {/* Student summary */}
+
+            <div className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="min-w-[110px] rounded-2xl bg-slate-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+                  Level
+                </p>
+
+                <p className="mt-2 text-lg font-semibold text-slate-950">
+                  {student.level}
+                </p>
+              </div>
+
+              <div className="min-w-[110px] rounded-2xl bg-slate-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+                  Gender
+                </p>
+
+                <p className="mt-2 text-lg font-semibold capitalize text-slate-950">
+                  {student.gender ?? "Unset"}
+                </p>
+              </div>
+
+              <div className="min-w-[110px] rounded-2xl bg-slate-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+                  Eligibility
+                </p>
+
+                <p
+                  className={`mt-2 text-lg font-semibold ${
+                    student.eligible
+                      ? "text-emerald-600"
+                      : "text-red-600"
+                  }`}
+                >
+                  {student.eligible
+                    ? "Eligible"
+                    : "No"}
+                </p>
+              </div>
+
+              <div className="min-w-[110px] rounded-2xl bg-slate-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+                  Accommodation
+                </p>
+
+                <p className="mt-2 text-lg font-semibold text-slate-950">
+                  {currentAllocation
+                    ? "Allocated"
+                    : "Unallocated"}
+                </p>
               </div>
             </div>
           </div>
         </section>
-
 
         {/* =====================================================
             ALLOCATION CONTROL
@@ -418,7 +452,6 @@ export default async function StudentDetailsPage({
             }
           />
         </div>
-
 
         {/* =====================================================
             CURRENT ACCOMMODATION
@@ -515,7 +548,6 @@ export default async function StudentDetailsPage({
           </div>
         </section>
 
-
         {/* =====================================================
             STUDENT INFORMATION
         ====================================================== */}
@@ -570,7 +602,6 @@ export default async function StudentDetailsPage({
               />
             </div>
           </section>
-
 
           <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-100 px-6 py-5">
@@ -635,7 +666,6 @@ export default async function StudentDetailsPage({
           </section>
         </div>
 
-
         {/* =====================================================
             GENDER
         ====================================================== */}
@@ -666,7 +696,6 @@ export default async function StudentDetailsPage({
             )}
           </div>
         </section>
-
 
         {/* =====================================================
             SYSTEM CAPACITY SNAPSHOT
@@ -715,7 +744,6 @@ export default async function StudentDetailsPage({
             </div>
           </div>
         </section>
-
 
         {/* =====================================================
             ALLOCATION HISTORY
