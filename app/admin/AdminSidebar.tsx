@@ -68,12 +68,20 @@ const accommodationNavigation: NavItem[] = [
   },
 ];
 
+import { LifeBuoy } from "lucide-react";
+
 const reportingNavigation: NavItem[] = [
   {
     href: "/admin/reports",
     label: "Reports",
     description: "Operational reports",
     icon: FileBarChart,
+  },
+  {
+    href: "/admin/support",
+    label: "Support Centre",
+    description: "Student problem reports",
+    icon: LifeBuoy,
   },
   {
     href: "/admin/audit",
