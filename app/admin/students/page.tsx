@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import StudentsControlPanel from "./StudentsControlPanel";
+import OnboardingResetPanel from "./OnboardingResetPanel";
 
 type StudentRpcRow = {
   student_uuid: string;
@@ -33,6 +34,7 @@ export default async function AdminStudentsPage() {
   const [
     { data: studentData, error: studentsError },
     { data: allocationData, error: allocationError },
+    { data: userData },
   ] = await Promise.all([
     supabase.rpc("admin_students", {
       p_level: null,
@@ -45,7 +47,19 @@ export default async function AdminStudentsPage() {
       .from("allocations")
       .select("student_id")
       .eq("status", "active"),
+
+    supabase.auth.getUser(),
   ]);
+
+  const currentUserId = userData.user?.id ?? null;
+
+  const { data: profile } = currentUserId
+    ? await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", currentUserId)
+        .maybeSingle()
+    : { data: null };
 
   if (studentsError) {
     throw new Error(
@@ -127,6 +141,9 @@ export default async function AdminStudentsPage() {
     new Set(students.map((student) => student.level))
   ).sort((a, b) => a - b);
 
+  const isAdmin =
+    profile?.role === "admin" || profile?.role === "super_admin";
+
   return (
     <div className="space-y-7">
       {/* =========================================================
@@ -171,6 +188,12 @@ export default async function AdminStudentsPage() {
               activation, gender and accommodation status
               from one operational console.
             </p>
+
+            {isAdmin && (
+              <div className="mt-6">
+                <OnboardingResetPanel />
+              </div>
+            )}
           </div>
 
           {/* Abstract student record illustration */}
