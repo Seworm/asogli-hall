@@ -75,7 +75,7 @@ export default async function AdminStudentsPage() {
   programme: student.programme,
   gender: student.gender,
   eligible: student.eligible,
-  activated: student.is_active,
+  activated: student.access_code_used,
   allocated: allocatedStudentIds.has(student.student_uuid),
 }));
 
