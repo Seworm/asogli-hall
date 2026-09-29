@@ -9,6 +9,7 @@ import {
   MapPin,
 } from "lucide-react";
 import StudentProblemMessageForm from "./StudentProblemMessageForm";
+import LiveReportSync from "@/components/LiveReportSync";
 
 type ProblemReportMessage = {
   message_id: string;
@@ -144,7 +145,7 @@ export default async function StudentProblemReportPage({
             <ArrowLeft className="h-5 w-5" />
           </Link>
 
-          <div>
+          <div className="flex-1">
             <p className="font-mono text-xs font-bold text-slate-500">
               {currentReport.report_number ?? "Report"}
             </p>
@@ -153,6 +154,8 @@ export default async function StudentProblemReportPage({
               Problem Report
             </h1>
           </div>
+
+          <LiveReportSync reportId={currentReport.report_id} />
         </div>
       </header>
 

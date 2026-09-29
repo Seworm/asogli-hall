@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { LifeBuoy, AlertCircle, Clock3, CheckCircle2, XCircle } from "lucide-react";
 import Link from "next/link";
+import LiveReportsIndicator from "./LiveReportsIndicator";
 
 type AdminProblemReport = {
   report_id: string;
@@ -145,10 +146,11 @@ export default async function AdminSupportPage() {
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="text-sm font-medium text-slate-500">
+            <span className="hidden text-sm font-medium text-slate-500 sm:inline">
               {allReports.length} total reports
             </span>
-            <LifeBuoy className="h-5 w-5 text-slate-400" />
+            <LiveReportsIndicator />
+            <LifeBuoy className="hidden h-5 w-5 text-slate-400 sm:block" />
           </div>
         </div>
       </header>

@@ -14,6 +14,7 @@ import {
   MessageSquareText,
   ShieldCheck,
   UserRound,
+  Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import CancelAllocationButton from "./allocation/CancelAllocationButton/CancelAllocationButton";
@@ -540,6 +541,29 @@ export default async function StudentPage() {
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
                     Review your personal information.
+                  </p>
+                </div>
+              </div>
+
+              <ArrowRight className="h-4 w-4 text-slate-300 transition group-hover:translate-x-1 group-hover:text-[#173f35]" />
+            </Link>
+
+            {/* ROOMMATES */}
+            <Link
+              href="/student/roommates"
+              className="group flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_4px_20px_rgba(16,24,40,0.035)] transition hover:-translate-y-0.5 hover:border-[#c8a951]/40 hover:shadow-[0_12px_30px_rgba(16,24,40,0.07)]"
+            >
+              <div className="flex items-center gap-4">
+                <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#173f35] text-white">
+                  <Users className="h-5 w-5" />
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-slate-950">
+                    Roommate Preferences
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Choose who you want to room with.
                   </p>
                 </div>
               </div>

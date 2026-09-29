@@ -57,6 +57,12 @@ const studentNavigation: NavItem[] = [
     description: "Assign & transfer beds",
     icon: ClipboardList,
   },
+  {
+    href: "/admin/roommates",
+    label: "Roommates",
+    description: "Preference matching",
+    icon: Users,
+  },
 ];
 
 const accommodationNavigation: NavItem[] = [

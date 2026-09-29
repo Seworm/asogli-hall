@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, Clock3, LifeBuoy, MapPin, AlertCircle, XCircle
 import Link from "next/link";
 import AdminProblemMessageForm from "./AdminProblemMessageForm";
 import AdminSupportReportActions from "./AdminSupportReportActions";
+import LiveReportSync from "@/components/LiveReportSync";
 
 type AdminProblemReportMessage = {
   message_id: string;
@@ -172,6 +173,7 @@ export default async function AdminSupportReportPage({
           </div>
 
           <div className="flex items-center gap-3">
+            <LiveReportSync reportId={currentReport.report_id} />
             <StatusIcon status={currentReport.status} />
             <span
               className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ${statusClasses(

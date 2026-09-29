@@ -1,28 +1,36 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useCallback, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { RealtimeChannel, RealtimePostgresChangesPayload } from "@supabase/supabase-js";
+import type {
+  RealtimeChannel,
+  RealtimePostgresChangesPayload,
+} from "@supabase/supabase-js";
 
-type RealtimeCallback<T> = (payload: RealtimePostgresChangesPayload<T>) => void;
+type Row = Record<string, unknown>;
 
-interface UseRealtimeOptions<T> {
+type ChangeCallback = (payload: RealtimePostgresChangesPayload<Row>) => void;
+
+type UseRealtimeOptions = {
   table: string;
   filter?: string;
   event?: "INSERT" | "UPDATE" | "DELETE" | "*";
-  callback: RealtimeCallback<T>;
+  callback: ChangeCallback;
   enabled?: boolean;
-}
+};
 
-export function useRealtime<T extends Record<string, unknown>>({
+export function useRealtime({
   table,
   filter,
   event = "*",
   callback,
   enabled = true,
-}: UseRealtimeOptions<T>) {
+}: UseRealtimeOptions) {
   const channelRef = useRef<RealtimeChannel | null>(null);
   const supabase = createClient();
+
+  const callbackRef = useRef(callback);
+  callbackRef.current = callback;
 
   useEffect(() => {
     if (!enabled) return;
@@ -37,25 +45,24 @@ export function useRealtime<T extends Record<string, unknown>>({
           table,
           filter,
         },
-        (payload) => callback(payload as RealtimePostgresChangesPayload<T>),
+        (payload) =>
+          callbackRef.current(payload as RealtimePostgresChangesPayload<Row>),
       )
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
-          console.log(`[Realtime] Subscribed to ${table}`);
-        } else if (status === "CHANNEL_ERROR") {
-          console.error(`[Realtime] Error subscribing to ${table}`);
+          console.log(`[Realtime] subscribed: ${table}`);
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.error(`[Realtime] failed: ${table} (${status})`);
         }
       });
 
     channelRef.current = channel;
 
     return () => {
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current);
-        channelRef.current = null;
-      }
+      supabase.removeChannel(channel);
+      channelRef.current = null;
     };
-  }, [table, filter, event, callback, enabled, supabase]);
+  }, [table, filter, event, enabled, supabase]);
 
   const unsubscribe = useCallback(() => {
     if (channelRef.current) {
@@ -68,34 +75,24 @@ export function useRealtime<T extends Record<string, unknown>>({
 }
 
 export function useRealtimeBeds(
-  callback: (payload: RealtimePostgresChangesPayload<{ id: string; status: string; room_id: string }>) => void,
+  callback: ChangeCallback,
   enabled = true,
 ) {
-  return useRealtime<{ id: string; status: string; room_id: string }>({
-    table: "beds",
-    event: "*",
-    callback,
-    enabled,
-  });
+  return useRealtime({ table: "beds", event: "*", callback, enabled });
 }
 
 export function useRealtimeAllocations(
-  callback: (payload: RealtimePostgresChangesPayload<{ id: string; student_id: string; bed_id: string; status: string }>) => void,
+  callback: ChangeCallback,
   enabled = true,
 ) {
-  return useRealtime<{ id: string; student_id: string; bed_id: string; status: string }>({
-    table: "allocations",
-    event: "*",
-    callback,
-    enabled,
-  });
+  return useRealtime({ table: "allocations", event: "*", callback, enabled });
 }
 
 export function useRealtimeProblemReports(
-  callback: (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) => void,
+  callback: ChangeCallback,
   enabled = true,
 ) {
-  return useRealtime<Record<string, unknown>>({
+  return useRealtime({
     table: "problem_reports",
     event: "*",
     callback,
@@ -105,38 +102,28 @@ export function useRealtimeProblemReports(
 
 export function useRealtimeProblemReportMessages(
   reportId: string,
-  callback: (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) => void,
+  callback: ChangeCallback,
   enabled = true,
 ) {
-  return useRealtime<Record<string, unknown>>({
+  return useRealtime({
     table: "problem_report_messages",
     filter: `report_id=eq.${reportId}`,
     event: "INSERT",
     callback,
-    enabled,
+    enabled: enabled && Boolean(reportId),
   });
 }
 
 export function useRealtimeRooms(
-  callback: (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) => void,
+  callback: ChangeCallback,
   enabled = true,
 ) {
-  return useRealtime<Record<string, unknown>>({
-    table: "rooms",
-    event: "*",
-    callback,
-    enabled,
-  });
+  return useRealtime({ table: "rooms", event: "*", callback, enabled });
 }
 
 export function useRealtimeStudents(
-  callback: (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) => void,
+  callback: ChangeCallback,
   enabled = true,
 ) {
-  return useRealtime<Record<string, unknown>>({
-    table: "students",
-    event: "*",
-    callback,
-    enabled,
-  });
+  return useRealtime({ table: "students", event: "*", callback, enabled });
 }

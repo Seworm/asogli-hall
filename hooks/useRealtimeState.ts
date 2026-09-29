@@ -2,7 +2,11 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { useRealtimeBeds, useRealtimeAllocations } from "./useRealtime";
+import {
+  useRealtimeBeds,
+  useRealtimeAllocations,
+  useRealtimeProblemReports,
+} from "./useRealtime";
 
 type Bed = {
   id: string;
