@@ -364,7 +364,6 @@ export default async function AdminSupportReportPage({
             <AdminSupportReportActions
               reportId={currentReport.report_id}
               currentStatus={currentReport.status}
-              onRefresh={() => window.location.reload()}
             />
           </aside>
         </div>

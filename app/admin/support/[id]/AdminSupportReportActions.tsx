@@ -55,11 +55,9 @@ function formatDate(value: string) {
 export default function AdminSupportReportActions({
   reportId,
   currentStatus,
-  onRefresh,
 }: {
   reportId: string;
   currentStatus: string;
-  onRefresh: () => void;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -93,7 +91,6 @@ export default function AdminSupportReportActions({
       return;
     }
 
-    onRefresh();
     router.refresh();
   };
 
@@ -120,7 +117,6 @@ export default function AdminSupportReportActions({
     }
 
     setResolution("");
-    onRefresh();
     router.refresh();
   };
 
@@ -136,7 +132,6 @@ export default function AdminSupportReportActions({
       return;
     }
 
-    onRefresh();
     router.refresh();
   };
 
