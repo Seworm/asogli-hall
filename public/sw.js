@@ -1,4 +1,3 @@
-/* eslint-disable no-restricted-globals */
 /**
  * Asogli Hall service worker.
  *

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -9,7 +9,6 @@ import {
   Loader2,
   Search,
   UserPlus,
-  X,
 } from "lucide-react";
 
 type Candidate = {
@@ -94,10 +93,6 @@ export default function RoommateSearch({
     [onAdded, router, supabase],
   );
 
-  useEffect(() => {
-    setCandidates([]);
-  }, [query]);
-
   return (
     <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-7">
       <h2 className="text-lg font-bold text-slate-900">
@@ -128,7 +123,10 @@ export default function RoommateSearch({
 
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setCandidates([]);
+            }}
             placeholder="e.g. Ama Serwaa or BTH/2021/001"
             maxLength={80}
             className="w-full rounded-xl border border-slate-300 py-3 pl-9 pr-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#173f35] focus:ring-2 focus:ring-[#173f35]/10"

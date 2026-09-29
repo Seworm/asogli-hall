@@ -10,22 +10,33 @@ type BeforeInstallPromptEvent = Event & {
 
 const DISMISS_KEY = "asogli-pwa-dismissed";
 
+/**
+ * Read lazily during the first render.
+ *
+ * The server always renders nothing, and the first client render also renders
+ * nothing (there is no deferred prompt yet), so this cannot desync hydration.
+ */
+function isStandalone() {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(display-mode: standalone)").matches;
+}
+
+function isDismissed() {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(DISMISS_KEY) === "1";
+  } catch {
+    return true;
+  }
+}
+
 export default function PwaRegister() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [dismissed, setDismissed] = useState(true);
-  const [installed, setInstalled] = useState(false);
+  const [dismissed, setDismissed] = useState(isDismissed);
+  const [installed, setInstalled] = useState(isStandalone);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    if (window.matchMedia("(display-mode: standalone)").matches) {
-      setInstalled(true);
-      return;
-    }
-
-    setDismissed(window.localStorage.getItem(DISMISS_KEY) === "1");
-
     function onBeforeInstallPrompt(event: Event) {
       event.preventDefault();
       setDeferredPrompt(event as BeforeInstallPromptEvent);
@@ -42,24 +53,16 @@ export default function PwaRegister() {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker
         .register("/sw.js", { scope: "/" })
-        .then((registration) => {
-          registration.addEventListener("updatefound", () => {
-            const worker = registration.installing;
-            if (!worker) return;
-            worker.addEventListener("statechange", () => {
-              if (worker.state === "installed" && navigator.serviceWorker.controller) {
-                setDismissed(false);
-              }
-            });
-          });
-        })
         .catch(() => {
           /* Registration failure must not break the app. */
         });
     }
 
     return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+      window.removeEventListener(
+        "beforeinstallprompt",
+        onBeforeInstallPrompt,
+      );
       window.removeEventListener("appinstalled", onInstalled);
     };
   }, []);
@@ -78,7 +81,11 @@ export default function PwaRegister() {
   }
 
   function dismiss() {
-    window.localStorage.setItem(DISMISS_KEY, "1");
+    try {
+      window.localStorage.setItem(DISMISS_KEY, "1");
+    } catch {
+      /* Storage may be unavailable in private mode. */
+    }
     setDismissed(true);
   }
 

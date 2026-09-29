@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { ArrowLeft, CheckCircle2, Clock3, LifeBuoy, MapPin, AlertCircle, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock3, LifeBuoy, AlertCircle, XCircle } from "lucide-react";
 import Link from "next/link";
 import AdminProblemMessageForm from "./AdminProblemMessageForm";
 import AdminSupportReportActions from "./AdminSupportReportActions";
